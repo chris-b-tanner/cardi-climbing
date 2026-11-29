@@ -114,7 +114,7 @@
     <span class="route-card__swatch" title="{{ route.colour }} holds"></span>
     <span class="route-card__grade">{{ route.grade }}</span>
     <div class="route-card__body">
-      {% set url = path('app_climbing_route_show', {slug: route.slug}) %}
+      {% set url = path('app_climbing_route_show', {slug: route.slug}|merge(showHidden ? {show: 'hidden'} : {})) %}
       {% if route.name is defined %}
         <div class="route-card__name"><a href="{{ url }}" class="route-card__link">{{ route.name }}</a></div>
       {% else %}
@@ -168,7 +168,7 @@
           <ul class="sponsor-strip__list"{% if copy == 2 %} aria-hidden="true"{% endif %}>
             {% for item in sponsors %}
               <li>
-                <a href="{{ path('app_climbing_route_show', {slug: item.slug}) }}" class="sponsor-strip__item" title="{{ item.sponsor.name }}"{% if copy == 2 %} tabindex="-1"{% endif %}>
+                <a href="{{ path('app_climbing_route_show', {slug: item.slug}|merge(showHidden ? {show: 'hidden'} : {})) }}" class="sponsor-strip__item" title="{{ item.sponsor.name }}"{% if copy == 2 %} tabindex="-1"{% endif %}>
                   {% if item.sponsor.logo %}
                     <img src="{{ item.sponsor.logo }}" alt="{{ item.sponsor.name }}" loading="lazy" class="{{ (item.sponsor.logoDark ?? false) ? 'logo--darken' : '' }}">
                   {% else %}

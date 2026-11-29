@@ -3,6 +3,7 @@
 namespace App\Controller\Web;
 
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 
@@ -272,15 +273,28 @@ class ClimbingRoutesController extends AbstractController
         ],
     ];
 
+    /**
+     * Sponsors whose routes are hidden from the routes list, the sponsor strip and their own pages
+     * (which 404) — unless the URL has ?show=hidden, which shows everything.
+     */
+    private const HIDDEN_SPONSORS = [
+        'wenyn', 'chrisjones', 'elsalsa', 'adventurebeyond', 'brwsh', 'cardibuildingsupplies',
+        'baytoremember', 'bvrees', 'madebybill', 'frog', 'cardished', 'hawen',
+    ];
+
     #[Route('/routes', name: 'app_climbing_routes')]
-    public function index(): Response
+    public function index(Request $request): Response
     {
-        $boulders = $this->prepare(self::boulders(), self::BOULDER_GRADES);
-        $roped    = $this->prepare(self::roped(), self::ROPED_GRADES);
+        $showHidden = self::showHidden($request);
+        $boulderList = self::visible(self::boulders(), $showHidden);
+        $ropedList   = self::visible(self::roped(), $showHidden);
+
+        $boulders = $this->prepare($boulderList, self::BOULDER_GRADES);
+        $roped    = $this->prepare($ropedList, self::ROPED_GRADES);
 
         // One entry per sponsor for the logo strip, linking to their first route.
         $sponsors = [];
-        foreach ([...self::boulders(), ...self::roped()] as $route) {
+        foreach ([...$boulderList, ...$ropedList] as $route) {
             $key = $route['sponsor'] ?? null;
             if ($key !== null && !isset($sponsors[$key])) {
                 $sponsors[$key] = ['sponsor' => self::SPONSORS[$key], 'slug' => $route['slug']];
@@ -292,15 +306,17 @@ class ClimbingRoutesController extends AbstractController
             'roped'    => $roped,
             'sponsors' => array_values($sponsors),
             'sponsorRouteUrl' => self::SPONSOR_ROUTE_URL,
+            'showHidden' => $showHidden,
         ]);
     }
 
     #[Route('/routes/{slug}', name: 'app_climbing_route_show', requirements: ['slug' => '[a-z0-9-]+'])]
-    public function show(string $slug): Response
+    public function show(string $slug, Request $request): Response
     {
+        $showHidden = self::showHidden($request);
         $all = [
-            'problem' => $this->prepare(self::boulders(), self::BOULDER_GRADES),
-            'route'   => $this->prepare(self::roped(), self::ROPED_GRADES),
+            'problem' => $this->prepare(self::visible(self::boulders(), $showHidden), self::BOULDER_GRADES),
+            'route'   => $this->prepare(self::visible(self::roped(), $showHidden), self::ROPED_GRADES),
         ];
 
         foreach ($all as $kind => $routes) {
@@ -310,12 +326,31 @@ class ClimbingRoutesController extends AbstractController
                         'route' => $route,
                         'kind'  => $kind,
                         'sponsorRouteUrl' => self::SPONSOR_ROUTE_URL,
+                        'showHidden' => $showHidden,
                     ]);
                 }
             }
         }
 
         throw $this->createNotFoundException();
+    }
+
+    private static function showHidden(Request $request): bool
+    {
+        return $request->query->get('show') === 'hidden';
+    }
+
+    /** Drops routes sponsored by a HIDDEN_SPONSORS sponsor, unless {showHidden}. */
+    private static function visible(array $routes, bool $showHidden): array
+    {
+        if ($showHidden) {
+            return $routes;
+        }
+
+        return array_values(array_filter(
+            $routes,
+            fn (array $route) => !in_array($route['sponsor'] ?? null, self::HIDDEN_SPONSORS, true),
+        ));
     }
 
     /**
@@ -345,8 +380,6 @@ class ClimbingRoutesController extends AbstractController
                 'description' => 'Two moves to set up, then one committing leap to the finishing jug. Hard to stick, but most people find it pure fun to try.'],
             ['slug' => 'hot-desk', 'grade' => 'V1', 'colour' => 'Orange', 'hex' => '#ef8a2b', 'wall' => 'Zone 1 – Slab', 'setter' => 'Owain', 'setOn' => '2026-11-06', 'ascents' => 58, 'rating' => 4.3, 'name' => 'Hot Desk', 'sponsor' => 'pobldda',
                 'description' => 'A sociable warm-up with plenty of room for company. Big friendly holds lead to a balancy step-through near the top, where a quick chat with your feet keeps things moving.'],
-            ['slug' => 'sourdough-starter', 'grade' => 'V0', 'colour' => 'Yellow', 'hex' => '#ecbe49', 'wall' => 'Zone 1 – Slab', 'setter' => 'Rhys', 'setOn' => '2026-11-06', 'ascents' => 87, 'rating' => 4.4, 'name' => 'Sourdough Starter', 'sponsor' => 'baramenyn',
-                'description' => 'The perfect first problem of the day. Generous, chunky holds and a gentle angle let you warm up slowly, and it gets better every time you come back to it.'],
             ['slug' => 'shed-load', 'grade' => 'V3', 'colour' => 'Red', 'hex' => '#d6402f', 'wall' => 'Zone 2 – Arête', 'setter' => 'Cat', 'setOn' => '2026-11-10', 'ascents' => 41, 'rating' => 4.5, 'name' => 'Shed Load', 'sponsor' => 'cardished',
                 'description' => 'Hand-crafted on the arête with plenty of chunky, woody holds. Each move is simple on its own, but it takes a bit of patience and good technique to put the whole thing together.'],
             ['slug' => 'breathing-space', 'grade' => 'V2', 'colour' => 'Green', 'hex' => '#3c9a5f', 'wall' => 'Zone 1 – Slab', 'setter' => 'Cat', 'setOn' => '2026-11-10', 'ascents' => 52, 'rating' => 4.4, 'name' => 'Breathing Space', 'sponsor' => 'bluegreen',
@@ -395,14 +428,8 @@ class ClimbingRoutesController extends AbstractController
                 'description' => 'Solidly built from the ground up, with big structural holds and a strong, steep finish. Get your footwork level, trust the build and keep adding to it as you go.'],
             ['slug' => 'ocean-fibre', 'grade' => '6a+', 'colour' => 'Teal', 'hex' => '#1e9c96', 'wall' => 'Line 3', 'style' => 'Top rope', 'setter' => 'Cat', 'setOn' => '2026-11-11', 'ascents' => 34, 'rating' => 4.5, 'name' => 'Ocean Fibre', 'sponsor' => 'seaweave',
                 'description' => 'A flowing line that weaves left and right through a tangle of blue and teal holds. Read the twists, keep your feet tidy and it all pulls together into one smooth, sustained pitch.'],
-            ['slug' => 'the-beanpole', 'grade' => '6b',  'colour' => 'Purple', 'hex' => '#7a4cc2', 'wall' => 'Line 4', 'style' => 'Top rope', 'setter' => 'Owain','setOn' => '2026-09-28', 'ascents' => 72,  'rating' => 4.3, 'name' => 'The Beanpole', 'sponsor' => 'harvst',
-                'description' => 'Tall, straight up, and full of long reaches between well-spaced holds. Shorter climbers will find a high foot or two that does the job.'],
-            ['slug' => 'sams-route', 'grade' => '5', 'colour' => 'Pink', 'hex' => '#e463a6', 'wall' => 'Line 3', 'style' => 'Top rope', 'setter' => 'Cat', 'setOn' => '2026-11-14', 'ascents' => 74, 'rating' => 4.2, 'name' => 'Sam’s Route', 'sponsor' => 'craftcourses',
-                'description' => 'A friendly introduction to the ropes. Big holds and a steady angle let you learn the basics one move at a time, the perfect first workshop on the wall.'],
-            ['slug' => 'sams-dilemma', 'grade' => '6a', 'colour' => 'Orange', 'hex' => '#ef8a2b', 'wall' => 'Line 2', 'style' => 'Top rope', 'setter' => 'Cat', 'setOn' => '2026-11-14', 'ascents' => 46, 'rating' => 4.4, 'name' => 'Sam’s Dilemma', 'sponsor' => 'craftcourses',
-                'description' => 'Two good-looking options at every turn, and only one of them really works. Take a moment to plan your sequence before you commit, and the right line soon takes shape.'],
-            ['slug' => 'sams-ascent', 'grade' => '7b', 'colour' => 'Black', 'hex' => '#141414', 'wall' => 'Line 5', 'style' => 'Lead', 'setter' => 'Rhys', 'setOn' => '2026-11-14', 'ascents' => 9, 'rating' => 4.9, 'name' => 'Sam’s Ascent', 'sponsor' => 'craftcourses',
-                'description' => 'The masterpiece. Small crimps, precise footwork and a sustained steep finish demand every skill you have honed. A true test of craft, and hugely satisfying to clip the chain.'],
+            ['slug' => 'sams-route', 'grade' => '6a', 'colour' => 'Pink', 'hex' => '#e463a6', 'wall' => 'Line 3', 'style' => 'Top rope', 'setter' => 'Cat', 'setOn' => '2026-11-14', 'ascents' => 74, 'rating' => 4.2, 'name' => 'Sam’s Route', 'sponsor' => 'craftcourses',
+                'description' => 'The next step up once you’ve found your feet on the ropes. Holds get smaller and further apart, so trust your footwork and keep your arms straight to stay fresh, and a steady, thoughtful climb gets you to the top.'],
             ['slug' => 'into-the-unknown', 'grade' => '6c', 'colour' => 'Black', 'hex' => '#141414', 'wall' => 'Line 4', 'style' => 'Lead', 'setter' => 'Rhys', 'setOn' => '2026-11-13', 'ascents' => 18, 'rating' => 4.7, 'name' => 'Into the Unknown', 'sponsor' => 'anturio',
                 'description' => 'An adventurous lead where the next hold is never quite where you expect it. Read the wall as you go, stay calm between clips and enjoy the journey to the top.'],
             ['slug' => 'saw-fingers', 'grade' => '6a', 'colour' => 'Orange', 'hex' => '#ef8a2b', 'wall' => 'Line 1', 'style' => 'Top rope', 'setter' => 'Owain', 'setOn' => '2026-11-17', 'ascents' => 15, 'rating' => 4.4, 'name' => 'Saw Fingers', 'sponsor' => '3dbuilders',

@@ -118,7 +118,7 @@
 
 <section class="section page-hero">
   <div class="wrap">
-    <a href="{{ path('app_climbing_routes') }}" class="route-back">← All routes</a>
+    <a href="{{ path('app_climbing_routes', showHidden ? {show: 'hidden'} : {}) }}" class="route-back">← All routes</a>
     <div class="route-head" style="--hold: {{ route.hex }};">
       <span class="route-head__swatch" title="{{ route.colour }} holds"></span>
       <span class="route-head__grade">{{ route.grade }}</span>

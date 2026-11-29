@@ -13,13 +13,11 @@ use Symfony\Component\Routing\Attribute\Route;
  */
 class TeamController extends AbstractController
 {
-    private const FOUNDERS = [
-        ['name' => 'Mark Thomas',  'roles' => ['team_role_mountain_guide', 'team_role_health_safety', 'team_role_coaching'], 'bio' => null],
-        ['name' => 'Chris Tanner', 'roles' => ['team_role_operations', 'team_role_memberships'], 'bio' => null],
-        ['name' => 'Duncan Parker', 'roles' => ['team_role_volunteers', 'team_role_pr'], 'bio' => null],
-    ];
-
-    private const STEERING_GROUP = [
+    /** Shown in this order: the founders first, then the rest of the advisory & steering group. */
+    private const PEOPLE = [
+        ['name' => 'Mark Thomas', 'roles' => ['team_role_founder', 'team_role_mountain_guide', 'team_role_health_safety', 'team_role_coaching'], 'bio' => null],
+        ['name' => 'Duncan Parker', 'roles' => ['team_role_founder', 'team_role_volunteers', 'team_role_pr'], 'bio' => null],
+        ['name' => 'Chris Tanner', 'roles' => ['team_role_founder', 'team_role_operations', 'team_role_memberships'], 'bio' => null],
         ['name' => 'Lola Morgan', 'roles' => ['team_role_marketing'], 'bio' => null],
         ['name' => 'Ben James', 'roles' => ['team_role_culture'], 'bio' => null],
         ['name' => 'Owen Jones', 'roles' => ['team_role_youth'], 'bio' => null],
@@ -36,8 +34,7 @@ class TeamController extends AbstractController
     public function index(): Response
     {
         return $this->render('team/index.html.twig', [
-            'founders'      => self::FOUNDERS,
-            'steeringGroup' => self::STEERING_GROUP,
+            'people' => self::PEOPLE,
         ]);
     }
 }
