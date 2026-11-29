@@ -271,6 +271,14 @@ class ClimbingRoutesController extends AbstractController
             'colour'  => '#2b2b2b',
             'about'   => 'A bar and restaurant in Cardigan’s historic Old Hope Chapel, opened in 2021 and awarded a MICHELIN Bib Gourmand every year from 2023 to 2026. The menu is built around small plates, using ingredients from small producers across Ceredigion and Pembrokeshire.',
         ],
+        'cardigankitchens' => [
+            'name'    => 'Cardigan Kitchens and Tiles',
+            'logo'    => null, // no logo on their site; the templates fall back to the name
+            'url'     => 'https://cardigankitchens.co.uk',
+            'tagline' => 'Kitchens and tiles, designed and fitted in Cardigan',
+            'colour'  => '#2b2b2b',
+            'about'   => 'A family-run kitchen and tile business based in Cardigan, with over twenty-five years of experience designing and installing kitchens. Whether the job is big or small, their experienced team works with each customer to get the perfect result.',
+        ],
     ];
 
     /**
@@ -280,6 +288,7 @@ class ClimbingRoutesController extends AbstractController
     private const HIDDEN_SPONSORS = [
         'wenyn', 'chrisjones', 'elsalsa', 'adventurebeyond', 'brwsh', 'cardibuildingsupplies',
         'baytoremember', 'bvrees', 'madebybill', 'frog', 'cardished', 'hawen',
+        'faithinnature', 'stephenparkes',
     ];
 
     #[Route('/routes', name: 'app_climbing_routes')]
@@ -440,6 +449,8 @@ class ClimbingRoutesController extends AbstractController
                 'description' => 'An electric line full of energy: quick, dynamic moves between small holds with no time to switch off. Stay charged through the crux, keep the current flowing and clip the chain before you run out of power.'],
             ['slug' => 'will-it-burn', 'grade' => '6b+', 'colour' => 'Yellow', 'hex' => '#ecbe49', 'wall' => 'Line 4', 'style' => 'Top rope', 'setter' => 'Rhys', 'setOn' => '2026-11-10', 'ascents' => 34, 'rating' => 4.6, 'name' => 'Will It Burn?', 'sponsor' => 'lofi',
                 'description' => 'No single hard move, just a long, sustained climb that slowly turns up the heat. Keep things simple, climb efficiently and you will have enough fuel left for the top.'],
+            ['slug' => 'grout-expectations', 'grade' => '5+', 'colour' => 'Green', 'hex' => '#3c9a5f', 'wall' => 'Line 5', 'style' => 'Top rope', 'setter' => 'Owain', 'setOn' => '2026-11-29', 'ascents' => 6, 'rating' => 4.4, 'name' => 'Grout Expectations', 'sponsor' => 'cardigankitchens',
+                'description' => 'Neat rows of holds stacked up the wall like fresh tiles. Keep everything lined up, your hips close to the wall and your feet placed precisely, and it all fits together into a tidy, satisfying climb.'],
         ];
     }
 }
