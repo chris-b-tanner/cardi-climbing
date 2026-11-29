@@ -288,7 +288,7 @@ class ClimbingRoutesController extends AbstractController
     private const HIDDEN_SPONSORS = [
         'wenyn', 'chrisjones', 'elsalsa', 'adventurebeyond', 'brwsh', 'cardibuildingsupplies',
         'baytoremember', 'bvrees', 'madebybill', 'frog', 'cardished', 'hawen',
-        'faithinnature', 'stephenparkes',
+        'faithinnature', 'stephenparkes', 'yrhenprintworks',
     ];
 
     #[Route('/routes', name: 'app_climbing_routes')]
