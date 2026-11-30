@@ -1,0 +1,56 @@
+{#
+  Sign-in prompt, or the add-to-cart form, for one product. Expects `product`; optional `formId`
+  for when a variant picker outside the form supplies productId (the item page).
+#}
+{% set ticket = product.eventTicketProduct %}
+{% set event = ticket ? ticket.event : null %}
+{% if not app.user %}
+  <a href="{{ path('app_login', {returnTo: app.request.requestUri}) }}" class="btn btn--teal">Sign in to buy</a>
+{% elseif event and event.isRecurring %}
+  {# A recurring event's ticket needs a date, and the event page has the date picker. #}
+  <a href="{{ path('app_event_landing', {id: event.id}) }}" class="btn btn--teal">Choose a date</a>
+{% else %}
+  {% set people = [app.user]|merge(app.user.dependents.toArray) %}
+  {% if event %}
+    {% set people = people|filter(person => event.allowsUser(person) and (not ticket.membershipType or person.hasActiveMembershipType(ticket.membershipType))) %}
+  {% endif %}
+
+  {% if people is empty %}
+    <p class="shop-item__field-hint">
+      {% if ticket.membershipType %}Only for {{ ticket.membershipType.name }} members.{% else %}You or your dependents don't hold the certification this event needs.{% endif %}
+    </p>
+  {% else %}
+    <form method="post" action="{{ path('app_shop_add') }}" class="shop-item__form"{% if formId ?? false %} id="{{ formId }}"{% endif %}>
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token('shop_add') }}">
+      {# On the item page the variant picker (radios tied to this form by formId) supplies productId. #}
+      {% if not (formId ?? false) %}<input type="hidden" name="productId" value="{{ product.id }}">{% endif %}
+
+      {% if product.productType not in ['stock', 'service'] %}
+        {% if people|length > 1 %}
+          <div class="shop-item__field">
+            <label for="beneficiary-{{ product.id }}">For</label>
+            <select id="beneficiary-{{ product.id }}" name="beneficiaryId">
+              {% for person in people %}
+                <option value="{{ person == app.user ? '' : person.id }}">{{ person == app.user ? 'Myself' : person.displayName }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        {% else %}
+          {% set person = people|first %}
+          <input type="hidden" name="beneficiaryId" value="{{ person == app.user ? '' : person.id }}">
+          <p class="shop-item__field-inline">For: <strong>{{ person == app.user ? 'Me' : person.displayName }}</strong></p>
+        {% endif %}
+      {% endif %}
+
+      {# A stock or service item, or a ticket for an unrestricted event, can be bought several at a time. #}
+      {% if product.productType in ['stock', 'service'] or (event and event.restrictions is empty) %}
+        <div class="shop-item__field">
+          <label for="qty-{{ product.id }}">Qty</label>
+          <input type="number" id="qty-{{ product.id }}" name="qty" value="1" min="1">
+        </div>
+      {% endif %}
+
+      <button type="submit" class="btn btn--teal">Add to cart</button>
+    </form>
+  {% endif %}
+{% endif %}

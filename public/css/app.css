@@ -772,6 +772,8 @@ p + p { margin-top: 1rem; }
 .news-post__body ul { padding-left: 1.25rem; color: var(--muted); margin-bottom: 1rem; }
 .news-post__body li { margin-bottom: 0.5rem; line-height: 1.8; }
 .news-post__body h3 { margin-top: 2rem; }
+.news-post__body a { color: var(--teal-dk); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.news-post__body a:hover { text-decoration-thickness: 2px; }
 .login-footer a:hover { text-decoration: underline; }
 
 /* ── Events calendar ──────────────────────────────────── */

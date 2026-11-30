@@ -1,6 +1,10 @@
 {% extends 'base.html.twig' %}
 
-{# One item and all its variants (ShopController::item) — the page a product's QR code opens. #}
+{#
+  One item and all its variants (ShopController::item) — the page a product's QR code opens.
+  Laid out like a product page: one image, the variant picker, one buy form, then the description.
+  A group that mixes product types or events (singleBuy false) falls back to a grid of tiles.
+#}
 
 {% block title %}{{ product.name }} — Shop — Y Wal{% endblock %}
 {% block meta_description %}{{ product.shortDescription ?: product.name ~ ', available from the Y Wal shop.' }}{% endblock %}
@@ -8,28 +12,69 @@
 {% block head %}
 {{ include('shop/_styles.html.twig') }}
 <style>
-  .shop-item-page__back { display: inline-block; font-size: 0.85rem; color: #6b7280; text-decoration: none; margin-bottom: 1rem; }
+  .shop-item-page__top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem; }
+  .shop-item-page__back { font-size: 0.85rem; color: #6b7280; text-decoration: none; }
   .shop-item-page__back:hover { color: var(--black); }
   .shop-item-page__empty a { color: var(--teal-dk); font-weight: 600; }
-  .shop-item-page__desc {
-    background: #fff; border: 1px solid var(--border); border-radius: 12px;
-    padding: 1.25rem 1.4rem; margin: 0 0 1.75rem; max-width: 70ch;
+
+  .product { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 2.5rem; align-items: start; }
+  @media (max-width: 760px) { .product { grid-template-columns: 1fr; gap: 1.5rem; } }
+
+  .product__media {
+    aspect-ratio: 1 / 1; background: #f5f4f0; border: 1px solid var(--border); border-radius: 14px;
+    overflow: hidden; display: flex; align-items: center; justify-content: center;
   }
-  .shop-item-page__desc p { margin: 0; color: #374151; font-size: 0.95rem; line-height: 1.7; max-width: none; }
-  .shop-item-page__desc a { color: var(--teal-dk); font-weight: 600; overflow-wrap: anywhere; }
+  .product__media img { width: 100%; height: 100%; object-fit: cover; }
+  .product__media .shop-item__placeholder { font-size: 5rem; }
+
+  .product__name {
+    font-family: var(--f-head); font-size: clamp(1.6rem, 4vw, 2.2rem); font-weight: 700;
+    text-transform: uppercase; line-height: 1.1; color: var(--black); margin: 0 0 0.5rem;
+  }
+  .product__price { font-size: 1.5rem; font-weight: 700; color: var(--teal-dk); margin: 0 0 1rem; }
+  .product__short { color: #374151; font-size: 1rem; margin: 0 0 1.25rem; max-width: none; }
+  .product__event { font-size: 0.9rem; color: #374151; margin: 0 0 1.25rem; line-height: 1.6; max-width: none; }
+  .product__event a { color: var(--teal-dk); font-weight: 600; text-decoration: none; }
+
+  .variant-picker { border: 0; padding: 0; margin: 0 0 1.25rem; }
+  .variant-picker legend {
+    font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+    color: #6b7280; margin-bottom: 0.5rem; padding: 0;
+  }
+  .variant-picker__options { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .variant-picker__option input { position: absolute; opacity: 0; pointer-events: none; }
+  .variant-picker__option span {
+    display: inline-block; min-width: 3rem; padding: 0.55rem 0.9rem; text-align: center;
+    border: 1px solid var(--border); border-radius: 8px; background: #fff;
+    font-size: 0.9rem; font-weight: 600; color: var(--black); cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .variant-picker__option span:hover { border-color: var(--teal-dk); }
+  .variant-picker__option input:checked + span { border-color: var(--teal-dk); background: var(--teal-dk); color: #fff; }
+  .variant-picker__option input:focus-visible + span { outline: 2px solid var(--teal); outline-offset: 2px; }
+
+  .product__buy { max-width: 360px; }
+  .product__buy .btn { width: 100%; justify-content: center; text-align: center; }
+
+  .product__desc { border-top: 1px solid var(--border); margin-top: 1.75rem; padding-top: 1.5rem; }
+  .product__desc h2 {
+    font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+    color: #6b7280; margin: 0 0 0.6rem;
+  }
+  .product__desc p { margin: 0; color: #374151; font-size: 0.95rem; line-height: 1.7; max-width: none; }
+  .product__desc a { color: var(--teal-dk); font-weight: 600; overflow-wrap: anywhere; }
 </style>
 {% endblock %}
 
 {% block content %}
+{# Variants can each have a description; use this one's, else the first variant that has one. #}
+{% set described = variants|filter(v => v.description)|first %}
+{% set description = product.description ?: (described ? described.description : null) %}
+
 <div class="shop-page">
   <div class="wrap">
-    <a href="{{ path('app_shop') }}" class="shop-item-page__back">&larr; All products</a>
-
-    <div class="shop-header">
-      <div>
-        <h1>{{ product.name }}</h1>
-        {% if product.shortDescription %}<p class="subtitle">{{ product.shortDescription }}</p>{% endif %}
-      </div>
+    <div class="shop-item-page__top">
+      <a href="{{ path('app_shop') }}" class="shop-item-page__back">&larr; All products</a>
       {% if app.user %}
         <a href="{{ path('app_cart') }}" class="shop-cart-link">View cart ({{ cartCount }}) &rarr;</a>
       {% else %}
@@ -40,24 +85,102 @@
     {% for msg in app.flashes('success') %}<div class="alert--success">{{ msg }}</div>{% endfor %}
     {% for msg in app.flashes('error') %}<div class="alert--error">{{ msg }}</div>{% endfor %}
 
-    {# Variants can each have a description; use this one's, else the first variant that has one. #}
-    {% set description = product.description ?: (variants|filter(v => v.description)|first ? (variants|filter(v => v.description)|first).description : null) %}
-    {% if description %}
-      <div class="shop-item-page__desc"><p>{{ description|linkify|nl2br }}</p></div>
-    {% endif %}
-
     {% if variants is empty %}
+      <h1 class="product__name">{{ product.name }}</h1>
       <p class="shop-empty shop-item-page__empty">This item isn't available to buy online right now. <a href="{{ path('app_shop') }}">Browse the shop</a>.</p>
-    {% else %}
-      {% if variants|length > 1 and product.variantName %}
-        <h2 class="shop-section-title">Choose a {{ product.variantName|lower }}</h2>
-      {% endif %}
+
+    {% elseif not singleBuy %}
+      <h1 class="product__name">{{ product.name }}</h1>
+      {% if product.shortDescription %}<p class="product__short">{{ product.shortDescription }}</p>{% endif %}
+      {% if description %}<div class="product__desc" style="border-top:0;margin-top:0;padding-top:0;margin-bottom:1.75rem;"><p>{{ description|linkify|nl2br }}</p></div>{% endif %}
       <div class="shop-grid">
         {% for product in variants %}
           {{ include('shop/_product_tile.html.twig', {linkToItem: false}) }}
         {% endfor %}
       </div>
+
+    {% else %}
+      {# All variants share one image in practice; use the selected one's, else any variant's. #}
+      {% set fallbackImage = variants|map(v => product_image_url(v))|filter(u => u)|first %}
+      {% set imageUrl = product_image_url(selected) ?: fallbackImage %}
+      {% set ticket = selected.eventTicketProduct %}
+      {% set event = ticket ? ticket.event : null %}
+
+      <div class="product">
+        <div class="product__media">
+          {% if imageUrl %}
+            <img src="{{ imageUrl }}" alt="{{ product.name }}" id="product-image">
+          {% else %}
+            <span class="shop-item__placeholder" aria-hidden="true">{{ product.name|first|upper }}</span>
+          {% endif %}
+        </div>
+
+        <div class="product__info">
+          <h1 class="product__name">{{ selected.name }}</h1>
+          <p class="product__price" id="product-price" aria-live="polite">£{{ selected.price }}</p>
+
+          {% if selected.shortDescription %}<p class="product__short">{{ selected.shortDescription }}</p>{% endif %}
+
+          {% if event %}
+            <p class="product__event">
+              <a href="{{ path('app_event_landing', {id: event.id}) }}">{{ event.title }}</a><br>
+              {% if event.isRecurring %}Several dates{% else %}{{ event.date|date('l j F Y') }}{% if event.timeFrom %}, {{ event.timeFrom }}{% endif %}{% endif %}
+              {% if ticket.membershipType %}<br><span class="shop-item__badge">{{ ticket.membershipType.name }} members</span>{% endif %}
+            </p>
+          {% endif %}
+
+          {% if variants|length > 1 %}
+            {# Tied to the buy form with form="…", so the chosen variant is the productId submitted. #}
+            <fieldset class="variant-picker">
+              <legend>{{ selected.variantName ?: 'Option' }}</legend>
+              <div class="variant-picker__options">
+                {% for v in variants %}
+                  <label class="variant-picker__option">
+                    <input type="radio" name="productId" value="{{ v.id }}" form="buy-form"
+                           data-price="{{ v.price }}" data-image="{{ product_image_url(v) }}"
+                           data-url="{{ path('app_shop_item', {id: v.id}) }}"
+                           {% if v.id == selected.id %}checked{% endif %}>
+                    <span>{{ v.variantValue ?: ('Option ' ~ loop.index) }}</span>
+                  </label>
+                {% endfor %}
+              </div>
+            </fieldset>
+          {% endif %}
+
+          <div class="product__buy">
+            {{ include('shop/_buy_form.html.twig', {product: selected, formId: variants|length > 1 ? 'buy-form' : false}) }}
+          </div>
+
+          {% if description %}
+            <div class="product__desc">
+              <h2>Description</h2>
+              <p>{{ description|linkify|nl2br }}</p>
+            </div>
+          {% endif %}
+        </div>
+      </div>
     {% endif %}
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+{{ parent() }}
+<script>
+  (function () {
+    const radios = document.querySelectorAll('.variant-picker input[type="radio"]');
+    const price = document.getElementById('product-price');
+    const image = document.getElementById('product-image');
+
+    radios.forEach(function (radio) {
+      radio.addEventListener('change', function () {
+        if (!radio.checked) return;
+        price.textContent = '£' + radio.dataset.price;
+        if (image && radio.dataset.image) image.src = radio.dataset.image;
+        // Keep the URL on the chosen variant, so sharing or refreshing keeps the choice.
+        history.replaceState(null, '', radio.dataset.url);
+      });
+    });
+  })();
+</script>
 {% endblock %}

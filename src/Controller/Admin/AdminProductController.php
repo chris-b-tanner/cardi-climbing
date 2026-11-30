@@ -361,10 +361,12 @@ class AdminProductController extends AbstractController
         $product->setProductType($productType);
         $product->setIsActive($request->request->has('isActive'));
 
-        if ($oldName !== null && $oldName !== $name) {
+        // Editing one variant renames the whole group and gives every variant the same description.
+        if ($oldName !== null) {
             foreach ($productRepository->findBy(['name' => $oldName]) as $sibling) {
                 if ($sibling !== $product) {
                     $sibling->setName($name);
+                    $sibling->setDescription($product->getDescription());
                 }
             }
         }

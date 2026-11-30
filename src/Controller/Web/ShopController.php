@@ -51,9 +51,26 @@ class ShopController extends AbstractController
             fn (Product $candidate) => $candidate->getName() === $product->getName(),
         ));
 
+        // The single product-page layout (one image, pick a variant, one buy form) assumes every
+        // variant is bought the same way. If a group mixes product types or events, show tiles instead.
+        $kinds = array_unique(array_map(
+            fn (Product $v) => $v->getProductType() . '|' . ($v->getEventTicketProduct()?->getEvent()->getId() ?? ''),
+            $variants,
+        ));
+
+        // The variant to start on: the one the link (or QR code) named, if it's still on sale.
+        $selected = null;
+        foreach ($variants as $v) {
+            if ($v->getId() === $product->getId()) {
+                $selected = $v;
+            }
+        }
+
         return $this->render('shop/item.html.twig', [
             'product'   => $product,
             'variants'  => $variants,
+            'selected'  => $selected ?? ($variants[0] ?? null),
+            'singleBuy' => count($kinds) <= 1,
             'cartCount' => $user !== null ? count($cartService->getLines($user)) : 0,
         ]);
     }

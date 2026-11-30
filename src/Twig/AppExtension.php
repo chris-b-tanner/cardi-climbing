@@ -43,6 +43,7 @@ class AppExtension extends AbstractExtension
             new TwigFilter('tel_link', $this->ukPhoneFormatter->dialable(...)),
             new TwigFilter('email_blocks', $this->emailBlocks(...)),
             new TwigFilter('linkify', $this->linkify(...), ['is_safe' => ['html']]),
+            new TwigFilter('linkify_html', $this->linkifyHtml(...), ['is_safe' => ['html']]),
         ];
     }
 
@@ -53,9 +54,41 @@ class AppExtension extends AbstractExtension
      */
     public function linkify(?string $text): string
     {
-        $escaped = htmlspecialchars((string) $text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        return $this->linkifyEscaped(htmlspecialchars((string) $text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+    }
 
-        return preg_replace_callback('~\b(?:https?://|www\.)[^\s<]+~i', function (array $m): string {
+    /**
+     * The same for a block of HTML (e.g. a news post body from the editor): links bare addresses in
+     * its text, leaving tags, attributes and anything already inside a link (or script/style) alone.
+     */
+    public function linkifyHtml(?string $html): string
+    {
+        $parts = preg_split('~(<!--.*?-->|<[^>]*>)~s', (string) $html, -1, PREG_SPLIT_DELIM_CAPTURE);
+        $skipDepth = 0; // inside <a>, <script> or <style>
+
+        foreach ($parts as $i => $part) {
+            if ($part === '') {
+                continue;
+            }
+            if ($part[0] === '<') {
+                if (preg_match('~^<(/?)(a|script|style)\b~i', $part, $m)) {
+                    $skipDepth = max(0, $skipDepth + ($m[1] === '/' ? -1 : 1));
+                }
+                continue;
+            }
+            if ($skipDepth === 0) {
+                $parts[$i] = $this->linkifyEscaped($part);
+            }
+        }
+
+        return implode('', $parts);
+    }
+
+    /** Links the addresses in text that is already HTML-escaped. */
+    private function linkifyEscaped(string $escaped): string
+    {
+        // An address runs to the next space, tag or quote, or a non-breaking space entity.
+        return preg_replace_callback('~\b(?:https?://|www\.)(?:(?!&nbsp;|&#160;)[^\s<"])+~i', function (array $m): string {
             $url = $m[0];
             $trail = '';
             // Leave sentence punctuation and an unmatched closing bracket outside the link.
