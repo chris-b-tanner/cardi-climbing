@@ -52,6 +52,10 @@ class Product
     #[ORM\Column(length: 255, nullable: true)]
     private ?string $shortDescription = null;
 
+    /** Longer plain-text description, shown on the item's own shop page (line breaks kept). */
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    private ?string $description = null;
+
     /**
      * Products sharing the same name form a flat variant group (e.g. several "Climbing shoes"
      * products). variantName/variantValue distinguish the variants within that group (e.g.
@@ -115,6 +119,17 @@ class Product
     public function setShortDescription(?string $shortDescription): static
     {
         $this->shortDescription = $shortDescription;
+        return $this;
+    }
+
+    public function getDescription(): ?string
+    {
+        return $this->description;
+    }
+
+    public function setDescription(?string $description): static
+    {
+        $this->description = $description;
         return $this;
     }
 

@@ -353,6 +353,7 @@ class AdminProductController extends AbstractController
 
         $product->setName($name);
         $product->setShortDescription(trim($request->request->get('shortDescription', '')) ?: null);
+        $product->setDescription(trim(str_replace("\r\n", "\n", $request->request->get('description', ''))) ?: null);
         $product->setVariantName(trim($request->request->get('variantName', '')) ?: null);
         $product->setVariantValue(trim($request->request->get('variantValue', '')) ?: null);
         $product->setPrice(number_format((float) $price, 2, '.', ''));

@@ -42,6 +42,11 @@
   }
   .shop-item__media { aspect-ratio: 4 / 3; background: #f5f4f0; display: flex; align-items: center; justify-content: center; }
   .shop-item__media img { width: 100%; height: 100%; object-fit: cover; }
+  a.shop-item__media { text-decoration: none; }
+  a.shop-item__media img { transition: opacity 0.15s; }
+  a.shop-item__media:hover img { opacity: 0.88; }
+  .shop-item__name a { color: inherit; text-decoration: none; }
+  .shop-item__name a:hover { text-decoration: underline; }
   .shop-item__placeholder { font-family: var(--f-head); font-size: 2.5rem; color: #c9c6bd; }
   .shop-item__body { flex: 1; display: flex; flex-direction: column; padding: 1rem 1.1rem 1.1rem; }
   .shop-item__name { font-size: 1rem; font-weight: 700; color: var(--black); line-height: 1.35; }

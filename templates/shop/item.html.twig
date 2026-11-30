@@ -11,6 +11,11 @@
   .shop-item-page__back { display: inline-block; font-size: 0.85rem; color: #6b7280; text-decoration: none; margin-bottom: 1rem; }
   .shop-item-page__back:hover { color: var(--black); }
   .shop-item-page__empty a { color: var(--teal-dk); font-weight: 600; }
+  .shop-item-page__desc {
+    background: #fff; border: 1px solid var(--border); border-radius: 12px;
+    padding: 1.25rem 1.4rem; margin: 0 0 1.75rem; max-width: 70ch;
+  }
+  .shop-item-page__desc p { margin: 0; color: #374151; font-size: 0.95rem; line-height: 1.7; max-width: none; }
 </style>
 {% endblock %}
 
@@ -34,6 +39,12 @@
     {% for msg in app.flashes('success') %}<div class="alert--success">{{ msg }}</div>{% endfor %}
     {% for msg in app.flashes('error') %}<div class="alert--error">{{ msg }}</div>{% endfor %}
 
+    {# Variants can each have a description; use this one's, else the first variant that has one. #}
+    {% set description = product.description ?: (variants|filter(v => v.description)|first ? (variants|filter(v => v.description)|first).description : null) %}
+    {% if description %}
+      <div class="shop-item-page__desc"><p>{{ description|nl2br }}</p></div>
+    {% endif %}
+
     {% if variants is empty %}
       <p class="shop-empty shop-item-page__empty">This item isn't available to buy online right now. <a href="{{ path('app_shop') }}">Browse the shop</a>.</p>
     {% else %}
@@ -42,7 +53,7 @@
       {% endif %}
       <div class="shop-grid">
         {% for product in variants %}
-          {{ include('shop/_product_tile.html.twig') }}
+          {{ include('shop/_product_tile.html.twig', {linkToItem: false}) }}
         {% endfor %}
       </div>
     {% endif %}

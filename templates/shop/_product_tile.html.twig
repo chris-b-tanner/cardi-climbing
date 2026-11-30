@@ -3,16 +3,18 @@
   {% set ticket = product.eventTicketProduct %}
   {% set event = ticket ? ticket.event : null %}
   <article class="shop-item">
-    <div class="shop-item__media">
+    {# On the item page itself the image doesn't link anywhere (linkToItem: false). #}
+    {% set mediaTag = (linkToItem ?? true) ? 'a' : 'div' %}
+    <{{ mediaTag }} class="shop-item__media"{% if mediaTag == 'a' %} href="{{ path('app_shop_item', {id: product.id}) }}" aria-label="{{ product.name }} — more details" tabindex="-1"{% endif %}>
       {% if imageUrl %}
         <img src="{{ imageUrl }}" alt="" loading="lazy">
       {% else %}
         <span class="shop-item__placeholder" aria-hidden="true">{{ product.name|first|upper }}</span>
       {% endif %}
-    </div>
+    </{{ mediaTag }}>
     <div class="shop-item__body">
       <div class="shop-item__name">
-        {{ product.name }}
+        {% if linkToItem ?? true %}<a href="{{ path('app_shop_item', {id: product.id}) }}">{{ product.name }}</a>{% else %}{{ product.name }}{% endif %}
         {% if product.variantValue %}<span class="shop-item__variant">({{ product.variantValue }})</span>{% endif %}
       </div>
       <div class="shop-item__price">£{{ product.price }}</div>

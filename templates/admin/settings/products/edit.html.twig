@@ -56,6 +56,11 @@
       <label for="shortDescription">Short description</label>
       <input type="text" id="shortDescription" name="shortDescription" class="form-control" value="{{ product.shortDescription }}" autocomplete="off">
     </div>
+    <div class="form-group">
+      <label for="description">Description</label>
+      <textarea id="description" name="description" class="form-control" rows="6">{{ product.description }}</textarea>
+      <p style="font-size:0.78rem;color:var(--muted);margin-top:0.4rem;">Shown in full on the item's shop page. The short description appears on the shop listing.</p>
+    </div>
     <div class="detail-grid">
       <div class="form-group">
         <label for="variantName">Variant name</label>
