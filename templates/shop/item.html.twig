@@ -16,6 +16,7 @@
     padding: 1.25rem 1.4rem; margin: 0 0 1.75rem; max-width: 70ch;
   }
   .shop-item-page__desc p { margin: 0; color: #374151; font-size: 0.95rem; line-height: 1.7; max-width: none; }
+  .shop-item-page__desc a { color: var(--teal-dk); font-weight: 600; overflow-wrap: anywhere; }
 </style>
 {% endblock %}
 
@@ -42,7 +43,7 @@
     {# Variants can each have a description; use this one's, else the first variant that has one. #}
     {% set description = product.description ?: (variants|filter(v => v.description)|first ? (variants|filter(v => v.description)|first).description : null) %}
     {% if description %}
-      <div class="shop-item-page__desc"><p>{{ description|nl2br }}</p></div>
+      <div class="shop-item-page__desc"><p>{{ description|linkify|nl2br }}</p></div>
     {% endif %}
 
     {% if variants is empty %}

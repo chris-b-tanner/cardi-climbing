@@ -42,7 +42,33 @@ class AppExtension extends AbstractExtension
             new TwigFilter('uk_phone', $this->ukPhoneFormatter->format(...)),
             new TwigFilter('tel_link', $this->ukPhoneFormatter->dialable(...)),
             new TwigFilter('email_blocks', $this->emailBlocks(...)),
+            new TwigFilter('linkify', $this->linkify(...), ['is_safe' => ['html']]),
         ];
+    }
+
+    /**
+     * Escapes plain text and turns any http(s):// or www. address in it into a link that opens in a
+     * new tab. Trailing punctuation (a full stop ending the sentence, a closing bracket) is left
+     * outside the link. Safe to chain with nl2br.
+     */
+    public function linkify(?string $text): string
+    {
+        $escaped = htmlspecialchars((string) $text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+        return preg_replace_callback('~\b(?:https?://|www\.)[^\s<]+~i', function (array $m): string {
+            $url = $m[0];
+            $trail = '';
+            // Leave sentence punctuation and an unmatched closing bracket outside the link.
+            while ($url !== '' && (preg_match('~[.,;:!?\'"]$~', $url) || str_ends_with($url, '&quot;') || str_ends_with($url, '&#039;')
+                || (str_ends_with($url, ')') && substr_count($url, '(') < substr_count($url, ')')))) {
+                $cut = preg_match('~&(?:quot|#039);$~', $url, $e) ? strlen($e[0]) : 1;
+                $trail = substr($url, -$cut) . $trail;
+                $url = substr($url, 0, -$cut);
+            }
+            $href = preg_match('~^https?://~i', $url) ? $url : 'https://' . $url;
+
+            return '<a href="' . $href . '" target="_blank" rel="noopener nofollow">' . $url . '</a>' . $trail;
+        }, $escaped);
     }
 
     /** Tags that, when a line starts with one, begin a block of HTML that must not be wrapped in <p>. */
