@@ -47,9 +47,9 @@ plan_intro: "Mae gennym ffordd glir, raddedig i fynd â Y Wal o uchelgais cymune
 phase_label: "CAM"
 
 phase_1_title: "Cymuned ac Ymarferoldeb"
-phase_1_body: "Adeiladu'r tîm sylfaenol, cynnal arolwg anghenion cymunedol, ac adnabod eiddo addas yng nghanol tref Aberteifi neu yn ei ymyl. Sefydlu Cymdeithas Budd Cymunedol i ddal yr ased yn y tymor hir. <strong>Ar y gweill.</strong>"
+phase_1_body: "Adeiladu'r tîm sylfaenol, cynnal arolwg anghenion cymunedol, ac adnabod eiddo addas yng nghanol tref Aberteifi neu yn ei ymyl. Sefydlu Cymdeithas Budd Cymunedol i ddal yr ased yn y tymor hir. <br><br><strong style=\"color:#40a840\">Wedi'i gwblhau.</strong>"
 phase_2_title: "Cyllido a Gwirfoddolwyr"
-phase_2_body: "Sicrhau cymysgedd o grantiau, cyfranddaliadau cymunedol, a buddsoddiad preifat. Sefydlu Cymdeithas Budd Cymunedol i ddal yr ased yn y tymor hir."
+phase_2_body: "Sicrhau cymysgedd o grantiau, cyfranddaliadau cymunedol, a buddsoddiad preifat. Sefydlu Cymdeithas Budd Cymunedol i ddal yr ased yn y tymor hir. <br><br><strong style=\"color:#40a840\">Ar y gweill.</strong>"
 phase_3_title: "Adeiladu a Ffitio Allan"
 phase_3_body: "Bydd yr adeiladu a'r ffitio allan yn cael ei gwblhau'n gyfan gwbl gan y gymuned, gyda chyngor arbenigol gan hyfforddwyr dringo cymwysedig ac ysbrydoliaeth gan waliau bouldering cymunedol eraill."
 phase_4_title: "Agor y Drysau"
