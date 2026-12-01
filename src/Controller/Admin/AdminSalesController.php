@@ -431,7 +431,7 @@ class AdminSalesController extends AbstractController
         }
 
         $row = $this->getOwnedRow($order, $rowId);
-        if ($row->getProduct()->requiresBeneficiary()) {
+        if (!$row->getProduct()->allowsMultipleQty()) {
             $this->addFlash('error', 'This line can only have a quantity of 1 — add another line for a different beneficiary instead.');
             return $this->redirectToRoute('app_admin_sale_show', ['id' => $order->getId()]);
         }

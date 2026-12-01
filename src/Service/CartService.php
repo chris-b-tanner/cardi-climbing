@@ -126,7 +126,7 @@ class CartService
         // Adding something that's already in the cart for this person adds to that line's quantity,
         // when the line can hold more than one: a stock or service item, or a ticket for an unrestricted event.
         // Anything else (a membership, credit or restricted-event ticket) stays one per person.
-        if ($existing !== null && $this->allowsMultipleQty($product)) {
+        if ($existing !== null && $product->allowsMultipleQty()) {
             $qty += $existing['qty'];
         } else {
             $existingLines = [];
@@ -218,17 +218,6 @@ class CartService
         $this->clear();
 
         return $order;
-    }
-
-    /** Whether one cart line can hold more than one of {product}: a stock or service item, or a ticket for an event with no certification restrictions. */
-    private function allowsMultipleQty(Product $product): bool
-    {
-        if ($this->isPlainItem($product)) {
-            return true;
-        }
-
-        $eventTicketProduct = $product->getEventTicketProduct();
-        return $eventTicketProduct !== null && $eventTicketProduct->getEvent()->getRestrictions()->isEmpty();
     }
 
     /** Beneficiary products (memberships, credits, tickets) plus stock and service items. */

@@ -217,6 +217,23 @@ class Product
         return in_array($this->productType, [self::TYPE_MEMBERSHIP, self::TYPE_CREDIT, self::TYPE_EVENT_TICKET], true);
     }
 
+    /**
+     * Whether one sale line can hold more than one of this: a stock or service item, or a ticket for
+     * an event with no certification restrictions (no per-person check, so several anonymous seats
+     * can go on one line, e.g. 3 places on an open film night). Memberships, credits and restricted
+     * tickets are one per person.
+     */
+    public function allowsMultipleQty(): bool
+    {
+        if (!$this->requiresBeneficiary()) {
+            return true;
+        }
+
+        return $this->productType === self::TYPE_EVENT_TICKET
+            && $this->eventTicketProduct !== null
+            && $this->eventTicketProduct->getEvent()->getRestrictions()->isEmpty();
+    }
+
     public function isActive(): bool
     {
         return $this->isActive;

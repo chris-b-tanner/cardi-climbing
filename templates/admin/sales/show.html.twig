@@ -144,7 +144,7 @@
                 {% endif %}
               </td>
               <td data-label="Qty">
-                {% if order.status == 'draft' and not row.product.requiresBeneficiary %}
+                {% if order.status == 'draft' and row.product.allowsMultipleQty %}
                   <div class="btn-row" style="flex-wrap:nowrap;align-items:center;">
                     <form method="post" action="{{ path('app_admin_sale_row_decrease', {id: order.id, rowId: row.id}) }}">
                       <input type="hidden" name="_csrf_token" value="{{ csrfToken }}">

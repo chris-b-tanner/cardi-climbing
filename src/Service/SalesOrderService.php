@@ -220,7 +220,7 @@ class SalesOrderService
                 continue;
             }
 
-            if ($row->getQty() !== 1 && !$this->allowsMultipleQty($product)) {
+            if ($row->getQty() !== 1 && !$product->allowsMultipleQty()) {
                 throw new \LogicException(sprintf('Row #%d ("%s") requires a beneficiary and must have a quantity of 1, has %d.', $row->getId(), $product->getName(), $row->getQty()));
             }
 
@@ -230,15 +230,6 @@ class SalesOrderService
             }
             $seen[$key] = true;
         }
-    }
-
-    private function allowsMultipleQty(Product $product): bool
-    {
-        if ($product->getProductType() !== Product::TYPE_EVENT_TICKET) {
-            return false;
-        }
-
-        return $product->getEventTicketProduct()->getEvent()->getRestrictions()->isEmpty();
     }
 
     private function fulfil(SalesOrderRow $row): void
