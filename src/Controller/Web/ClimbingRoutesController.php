@@ -18,8 +18,6 @@ class ClimbingRoutesController extends AbstractController
     private const BOULDER_GRADES = ['VB', 'V0', 'V1', 'V2', 'V3', 'V4', 'V5', 'V6', 'V7', 'V8'];
     private const ROPED_GRADES   = ['4', '5', '5+', '6a', '6a+', '6b', '6b+', '6c', '6c+', '7a', '7a+', '7b'];
 
-    // Crowdfunder reward for sponsoring a route — linked from the listing and every route page.
-    private const SPONSOR_ROUTE_URL = 'https://www.crowdfunder.co.uk/checkout/cardigan-climbing-and-bouldering/start/2993975';
 
     private const SPONSORS = [
         'harvst' => [
@@ -301,20 +299,10 @@ class ClimbingRoutesController extends AbstractController
         $boulders = $this->prepare($boulderList, self::BOULDER_GRADES);
         $roped    = $this->prepare($ropedList, self::ROPED_GRADES);
 
-        // One entry per sponsor for the logo strip, linking to their first route.
-        $sponsors = [];
-        foreach ([...$boulderList, ...$ropedList] as $route) {
-            $key = $route['sponsor'] ?? null;
-            if ($key !== null && !isset($sponsors[$key])) {
-                $sponsors[$key] = ['sponsor' => self::SPONSORS[$key], 'slug' => $route['slug']];
-            }
-        }
-
         return $this->render('climbing_routes/index.html.twig', [
             'boulders' => $boulders,
             'roped'    => $roped,
-            'sponsors' => array_values($sponsors),
-            'sponsorRouteUrl' => self::SPONSOR_ROUTE_URL,
+            'sponsors' => array_values(self::sponsorsWithRoutes($showHidden)),
             'showHidden' => $showHidden,
         ]);
     }
@@ -334,14 +322,33 @@ class ClimbingRoutesController extends AbstractController
                     return $this->render('climbing_routes/show.html.twig', [
                         'route' => $route,
                         'kind'  => $kind,
-                        'sponsorRouteUrl' => self::SPONSOR_ROUTE_URL,
-                        'showHidden' => $showHidden,
+                                    'showHidden' => $showHidden,
                     ]);
                 }
             }
         }
 
         throw $this->createNotFoundException();
+    }
+
+    /**
+     * One entry per sponsor that has a route on show (all of them with {showHidden}), keyed by
+     * sponsor key, in route order, each linking to their first route. Used for the routes page's
+     * logo strip and the homepage's partners & sponsors logos.
+     *
+     * @return array<string, array{sponsor: array, slug: string}>
+     */
+    public static function sponsorsWithRoutes(bool $showHidden = false): array
+    {
+        $sponsors = [];
+        foreach ([...self::visible(self::boulders(), $showHidden), ...self::visible(self::roped(), $showHidden)] as $route) {
+            $key = $route['sponsor'] ?? null;
+            if ($key !== null && !isset($sponsors[$key])) {
+                $sponsors[$key] = ['sponsor' => self::SPONSORS[$key], 'slug' => $route['slug']];
+            }
+        }
+
+        return $sponsors;
     }
 
     private static function showHidden(Request $request): bool

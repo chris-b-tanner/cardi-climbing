@@ -153,7 +153,6 @@
 <section class="section page-hero routes-hero">
   <div class="wrap">
     <h1 class="page-hero__h1">Current routes (example page)</h1>
-    <div><a href="{{ sponsorRouteUrl }}" target="_blank" rel="noopener"><strong>Sponsor a route on Crowdfunder →</strong></a></div>
     <div><a href="/sponsorship">Click here to have a look at other sponsorship options or learn more about sponsoring a route</a></div>
     <br>
   </div>
@@ -202,9 +201,9 @@
     <div class="sponsor-cta">
       <div>
         <div class="sponsor-cta__title">Want your name on the wall?</div>
-        <p>Sponsor a route through our Crowdfunder: name it, add your logo and link, and help get Y Wal built.</p>
+        <p>Sponsor a route: name it, add your logo and link, and help get Y Wal built.</p>
       </div>
-      <a href="{{ sponsorRouteUrl }}" class="btn btn--teal" target="_blank" rel="noopener">Sponsor a route</a>
+      <a href="{{ path('app_sponsorship') }}" class="btn btn--teal">Sponsor a route</a>
     </div>
   </div>
 </section>
@@ -220,8 +219,8 @@
         <li><strong>Stand out in the list.</strong> Sponsored routes are highlighted in your brand colour, however climbers sort.</li>
         <li><strong>Support local climbing.</strong> Sponsorship helps keep Y Wal affordable and open to everyone.</li>
       </ul>
-      <a href="{{ sponsorRouteUrl }}" class="btn btn--teal" target="_blank" rel="noopener">Sponsor a route on Crowdfunder</a>
-      <a href="mailto:hello@cardiganclimbing.org?subject={{ 'Sponsoring a route at Y Wal'|url_encode }}" class="btn btn--outline">Talk to us first</a>
+      <a href="mailto:hello@cardiganclimbing.org?subject={{ 'Sponsoring a route at Y Wal'|url_encode }}" class="btn btn--teal">Get in touch</a>
+      <a href="{{ path('app_sponsorship') }}" class="btn btn--outline">Sponsorship options</a>
     </div>
     <ul class="routes-list" aria-label="Example sponsored route">
       {{ _self.route_card(boulders|filter(r => r.sponsor)|first, 'problem') }}

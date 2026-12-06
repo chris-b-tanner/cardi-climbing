@@ -26,7 +26,6 @@ class SitemapController extends AbstractController
         'app_sponsorship',
         'app_roles',
         'app_survey',
-        'app_flyer',
         'app_policies',
         'app_policy_privacy',
         'app_policy_safeguarding',

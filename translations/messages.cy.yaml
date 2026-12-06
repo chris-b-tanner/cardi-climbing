@@ -17,9 +17,6 @@ hero_h1: "Dringo.<br><em>Cysylltu.</em><br>Cymuned."
 hero_sub: "Rydym yn adeiladu wal ddringo dan do sy'n eiddo i'r gymuned yng nghanol Aberteifi — agored i bob oedran, gallu, a chefndir. Helpwch ni i wireddu'r nod."
 hero_cta_primary: "Cymerwch Ran"
 hero_cta_secondary: "Ein Cenhadaeth"
-cf_banner_title: "Rydym yn codi arian torfol!"
-cf_banner_text: "Helpwch ni i adeiladu wal ddringo gymunedol Aberteifi — mae pob addewid yn dod â Y Wal yn nes."
-cf_banner_cta: "Cefnogwch ni ar Crowdfunder"
 hero_signup_label: "Dilynwch y Prosiect"
 
 stat_1_label: "Wal bwrpasol gyntaf Ceredigion"
@@ -42,7 +39,7 @@ pillar_3_body: "Yn eiddo i'r gymuned ac yn cael ei lywodraethu ganddi, yn ategu'
 pillar_4_title: "Di-elw"
 pillar_4_body: "Mae gwarged yn mynd yn ôl i'r cyfleuster a mynediad â chymhorthdal — nid cyfranddalwyr."
 
-plan_h2: "O Weledigaeth<br>i Realiti"
+plan_h2: "O Weledigaeth i Realiti"
 plan_intro: "Mae gennym ffordd glir, raddedig i fynd â Y Wal o uchelgais cymunedol i agor y drysau. Dyma lle rydym ac i ble rydym yn mynd."
 phase_label: "CAM"
 
@@ -87,7 +84,7 @@ way_2_body: "Pan fydd ein hymgyrch godi arian yn lansio, byddem wrth ein bodd pe
 way_3_title: "Lledaenwch y Gair"
 way_3_body: "Dywedwch wrth eich ffrindiau, rhannwch ein stori gyda busnesau lleol, a siaradwch â ni am gyfleoedd partneriaeth, nawdd, neu gefnogaeth mewn nwyddau."
 
-partners_h2: "Ein Partneriaid"
+partners_h2: "Ein Partneriaid a'n Noddwyr"
 
 signup_h2: "Derbyn Diweddariadau"
 signup_body: "Cofrestrwch ar gyfer newyddion y prosiect, digwyddiadau cymunedol, a byddwch y cyntaf i glywed pan fydd ein hymgyrch godi arian yn mynd yn fyw."
@@ -227,14 +224,6 @@ sponsorship_doc_btn: "Agor y pecyn nawdd"
 sponsorship_cta: "Oes gennych ddiddordeb mewn noddi Y Wal, neu eisiau trafod opsiynau? Byddem wrth ein bodd yn clywed gennych."
 sponsorship_cta_subject: "Ymholiad nawdd"
 
-flyer_meta_title: "Rydym yn codi arian torfol! — Y Wal"
-flyer_meta_desc: "Helpwch ni i adeiladu wal ddringo gymunedol Aberteifi. Cefnogwch Y Wal ar Crowdfunder."
-flyer_label: "Dringo. Cysylltu. Cymuned."
-flyer_h1: "Rydym yn codi arian torfol!"
-flyer_intro: "Helpwch ni i adeiladu wal ddringo gymunedol Aberteifi — mae pob addewid yn dod â Y Wal yn nes."
-flyer_body: "Mae Y Wal yn wal ddringo gymunedol ddielw sy'n cael ei datblygu yn Aberteifi gan griw o ddringwyr lleol. Ein nod yw gwneud dringo'n hygyrch ac yn fforddiadwy i bawb yng Ngheredigion, gyda bowldro, dringo â rhaffau a gofod cymdeithasol croesawgar."
-flyer_cta: "Cefnogwch ni ar Crowdfunder"
-flyer_more: "Dysgwch fwy am Y Wal"
 
 # Team page (/team)
 team_meta_title: "Ein Tîm — Y Wal"
