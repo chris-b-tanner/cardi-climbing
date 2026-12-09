@@ -559,6 +559,8 @@ p + p { margin-top: 1rem; }
   transition: filter 0.15s, opacity 0.15s;
 }
 .partners__logo:hover img { filter: grayscale(0%); opacity: 1; }
+/* LOFI's heavy wordmark reads much bigger than the rest at the same height, so it's shown at 80%. */
+.partners__logo img[src$="/lofi.png"] { height: 45px; max-width: 128px; }
 .partners__name {
   display: block; max-width: 160px; text-align: center;
   font-family: var(--f-head); font-weight: 700; font-size: 1rem; line-height: 1.2;
