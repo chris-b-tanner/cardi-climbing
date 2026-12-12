@@ -13,7 +13,7 @@
     Sale #{{ order.id }} — <a href="{{ path('app_admin_user_show', {id: order.user.id}) }}" class="admin-table__link">{{ memberName }}</a> <span class="status-pill {{ pillClass }}">{{ order.statusLabel }}</span>
   </h1>
   {% if order.rows is not empty %}
-    <div class="btn-row">
+    <div class="btn-row pos-invoice-btn">
       <a href="{{ path('app_admin_sale_invoice', {id: order.id}) }}" class="btn btn--ghost btn--sm" target="_blank" rel="noopener"><i class="bi bi-printer"></i> Print invoice</a>
     </div>
   {% endif %}
@@ -21,9 +21,10 @@
 
 <div class="member-columns {{ order.status == 'draft' ? 'member-columns--halves' : 'member-columns--single' }}">
   {% if order.status == 'draft' %}
-  <div>
+  <div class="pos-products" id="pos-products">
     <div class="page-header" style="margin-bottom:0.75rem;">
       <h2 style="font-size:1rem;">Products</h2>
+      <button type="button" class="btn btn--ghost btn--sm pos-products__close" data-pos-products-toggle aria-controls="pos-products">Done</button>
     </div>
     {% if products is empty %}
       <div class="empty" style="padding:1.5rem 1rem;">No active products to sell.</div>
@@ -101,9 +102,12 @@
   </div>
   {% endif %}
 
-  <div>
+  <div class="pos-order">
     <div class="page-header" style="margin-bottom:0.75rem;">
       <h2 style="font-size:1rem;">Order</h2>
+      {% if order.status == 'draft' %}
+        <button type="button" class="btn btn--teal btn--sm pos-products__open" data-pos-products-toggle aria-controls="pos-products" aria-expanded="false">+ Add item</button>
+      {% endif %}
     </div>
 
     <div class="table-scroll">
@@ -389,6 +393,26 @@
 {% endblock %}
 
 {% block scripts %}
+<script>
+  (function () {
+    const panel = document.getElementById('pos-products');
+    const openBtn = document.querySelector('.pos-products__open');
+    if (!panel || !openBtn) return;
+    document.querySelectorAll('[data-pos-products-toggle]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const open = !panel.classList.contains('is-open');
+        panel.classList.toggle('is-open', open);
+        openBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        openBtn.textContent = open ? 'Hide items' : '+ Add item';
+        if (open) {
+          panel.scrollIntoView({behavior: 'smooth', block: 'start'});
+        } else {
+          openBtn.scrollIntoView({behavior: 'smooth', block: 'center'});
+        }
+      });
+    });
+  })();
+</script>
 <style>
   .product-tile-grid {
     display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
@@ -428,6 +452,17 @@
   .pos-calendar-day:hover { border-color: var(--teal); background: #f0fdfa; }
   .pos-calendar-day__num { font-size: 0.95rem; font-weight: 600; color: var(--black); }
   .pos-calendar-day__dow { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+
+  /* Phones: the product picker is hidden behind the Order panel's "Add item" button, and opens
+     below the order rather than above it. Wider screens always show it alongside. */
+  .pos-products__open, .pos-products__close { display: none; }
+  @media (max-width: 640px) {
+    .pos-products { display: none; order: 2; }
+    .pos-products.is-open { display: block; }
+    .pos-order { order: 1; }
+    .pos-products__open, .pos-products__close { display: inline-flex; }
+    .pos-invoice-btn { display: none; }
+  }
 
   /* Order line items: below this width the table becomes a stack of cards (one per row)
      instead of scrolling horizontally — there's little room to spare on a phone. */

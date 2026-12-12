@@ -32,7 +32,7 @@ class ProductImageUploader
      * Validates, resizes, and uploads {file} as {product}'s new photo, deleting whichever one it
      * had before. Returns an error message to show the admin, or null on success.
      */
-    public function upload(Product $product, UploadedFile $file): ?string
+    public function upload(Product $product, UploadedFile $file, bool $deleteOldObject = true): ?string
     {
         if (!$file->isValid()) {
             return 'That upload didn\'t come through properly — please try again.';
@@ -80,7 +80,7 @@ class ProductImageUploader
 
         $product->setImageS3Key($newKey);
 
-        if ($oldKey !== null) {
+        if ($oldKey !== null && $deleteOldObject) {
             try {
                 $this->s3Client->deleteObject(['Bucket' => $this->s3Bucket, 'Key' => $oldKey]);
             } catch (S3Exception) {
@@ -92,17 +92,20 @@ class ProductImageUploader
         return null;
     }
 
-    public function remove(Product $product): void
+    /** $deleteObject false just clears the reference, leaving the S3 object for other products that share it. */
+    public function remove(Product $product, bool $deleteObject = true): void
     {
         $key = $product->getImageS3Key();
         if ($key === null) {
             return;
         }
 
-        try {
-            $this->s3Client->deleteObject(['Bucket' => $this->s3Bucket, 'Key' => $key]);
-        } catch (S3Exception) {
-            // Same reasoning as above — don't block clearing the reference over a delete failure.
+        if ($deleteObject) {
+            try {
+                $this->s3Client->deleteObject(['Bucket' => $this->s3Bucket, 'Key' => $key]);
+            } catch (S3Exception) {
+                // Same reasoning as above — don't block clearing the reference over a delete failure.
+            }
         }
 
         $product->setImageS3Key(null);

@@ -189,7 +189,7 @@ class AdminProductController extends AbstractController
             return $this->redirectToRoute('app_admin_settings_product_edit', ['id' => $product->getId()]);
         }
 
-        $error = $productImageUploader->upload($product, $file);
+        $error = $productImageUploader->upload($product, $file, $this->isImageOnlyInGroup($productRepository, $product));
 
         if ($error) {
             $this->addFlash('error', $error);
@@ -210,12 +210,31 @@ class AdminProductController extends AbstractController
             return $this->redirectToRoute('app_home');
         }
 
-        $productImageUploader->remove($product);
+        $productImageUploader->remove($product, $this->isImageOnlyInGroup($productRepository, $product));
         $this->applyImageToVariantGroup($productRepository, $product);
         $em->flush();
 
         $this->addFlash('success', 'Product photo removed.');
         return $this->redirectToRoute('app_admin_settings_product_edit', ['id' => $product->getId()]);
+    }
+
+    /**
+     * Whether the product's current photo is used only by its own variant group, so the S3 object
+     * can be deleted when it's replaced or removed. A product renamed out of a group keeps the
+     * group's photo, and deleting that object would break its image.
+     */
+    private function isImageOnlyInGroup(ProductRepository $productRepository, Product $product): bool
+    {
+        $key = $product->getImageS3Key();
+        if ($key === null) {
+            return true;
+        }
+        foreach ($productRepository->findBy(['imageS3Key' => $key]) as $other) {
+            if ($other->getName() !== $product->getName()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Products sharing a name form a variant group (see buildProduct()) — a photo change applies to the whole group, not just the one edited. */
@@ -361,14 +380,32 @@ class AdminProductController extends AbstractController
         $product->setProductType($productType);
         $product->setIsActive($request->request->has('isActive'));
 
-        // Editing one variant renames the whole group and gives every variant the same description.
-        if ($oldName !== null) {
-            foreach ($productRepository->findBy(['name' => $oldName]) as $sibling) {
+        // Saving one variant gives the whole group (its old name's group, plus any group it's been
+        // renamed into) the same name, description and photo.
+        $siblings = [];
+        foreach (array_unique(array_filter([$oldName, $name])) as $groupName) {
+            foreach ($productRepository->findBy(['name' => $groupName]) as $sibling) {
                 if ($sibling !== $product) {
-                    $sibling->setName($name);
-                    $sibling->setDescription($product->getDescription());
+                    $siblings[spl_object_id($sibling)] = $sibling;
                 }
             }
+        }
+
+        // A new variant, or one without a photo, picks up what the group already has rather than
+        // wiping it — photos are only cleared with the "Remove photo" button.
+        foreach ($siblings as $sibling) {
+            if ($product->getImageS3Key() === null && $sibling->getImageS3Key() !== null) {
+                $product->setImageS3Key($sibling->getImageS3Key());
+            }
+            if ($oldName === null && $product->getDescription() === null && $sibling->getDescription() !== null) {
+                $product->setDescription($sibling->getDescription());
+            }
+        }
+
+        foreach ($siblings as $sibling) {
+            $sibling->setName($name);
+            $sibling->setDescription($product->getDescription());
+            $sibling->setImageS3Key($product->getImageS3Key());
         }
 
         return match ($productType) {

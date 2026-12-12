@@ -100,6 +100,9 @@
       border-radius: 6px; font-size: 0.78rem; flex-shrink: 0;
     }
     .admin-topbar__link:hover { border-color: #9ca3af; color: var(--black); }
+    .admin-topbar__form { margin: 0; display: flex; }
+    button.admin-topbar__link { background: none; font: inherit; font-size: 0.78rem; cursor: pointer; line-height: inherit; }
+    .admin-topbar__link .bi { font-size: 0.95rem; vertical-align: -0.1em; }
 
     .admin-subnav {
       display: flex; gap: 1.5rem; padding: 0 1.5rem;
@@ -514,6 +517,16 @@
     <div class="admin-topbar">
       {% if app.user %}
         <span class="admin-topbar__user">{{ app.user.firstName ?? app.user.email }}</span>
+      {% endif %}
+      {% if is_granted('ROLE_TEAM') %}
+        {# Quick sale for a walk-in: starts a draft order under the shared anonymous customer. #}
+        {% set anonId = constant('App\\Entity\\User::ANON_CUSTOMER_ID') %}
+        <form method="post" action="{{ path('app_admin_sale_new', {userId: anonId}) }}" class="admin-topbar__form">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token('admin_sale_new_' ~ anonId) }}">
+          <button type="submit" class="admin-topbar__link" title="New sale (anonymous customer)" aria-label="New sale for an anonymous customer">
+            <i class="bi bi-cart-plus" aria-hidden="true"></i>
+          </button>
+        </form>
       {% endif %}
       <a href="{{ path('app_account') }}" class="admin-topbar__link">My account</a>
       <a href="{{ path('app_logout') }}" class="admin-topbar__link">Sign out</a>

@@ -20,6 +20,9 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public const ROLE_TEAM   = 'ROLE_TEAM';
     public const ROLE_MEMBER = 'ROLE_MEMBER';
 
+    /** The shared anonymous "walk-in" customer that quick POS sales (admin top bar's cart button) are put under. */
+    public const ANON_CUSTOMER_ID = 1400;
+
     public const COMMUNICATION_LANGUAGES = [
         'en' => 'English',
         'cy' => 'Cymraeg (Welsh)',
