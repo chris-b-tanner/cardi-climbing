@@ -62,6 +62,7 @@
           <th>Name</th>
           <th>Email</th>
           <th>Membership number</th>
+          <th>Ticket</th>
         </tr>
       </thead>
       <tbody>
@@ -72,6 +73,16 @@
             <td>{{ name ?: '—' }}</td>
             <td>{{ user.email ?: '—' }}</td>
             <td>#{{ user.id }}</td>
+            <td>
+              {%- if attendee.salesOrderRow -%}
+                {%- set ticketProduct = attendee.salesOrderRow.product -%}
+                {{ ticketProduct.name }}{% if ticketProduct.variantValue %} ({{ ticketProduct.variantValue }}){% endif %}
+              {%- elseif attendee.isStaffing -%}
+                Staff
+              {%- else -%}
+                &mdash;
+              {%- endif -%}
+            </td>
           </tr>
         {% endfor %}
       </tbody>
