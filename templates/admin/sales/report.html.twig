@@ -86,6 +86,14 @@
         {% endfor %}
       </select>
     </label>
+    {% set methodLabels = {'terminal': 'Card', 'online': 'Online', 'cash': 'Cash', 'bacs': 'BACS'} %}
+    <label>Paid by
+      <select name="method">
+        {% for value, label in {'': 'Any'}|merge(methodLabels)|merge({'none': 'No payment'}) %}
+          <option value="{{ value }}"{% if currentMethod == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
     <label>From
       <input type="date" name="from" value="{{ from ? from|date('Y-m-d') : '' }}">
     </label>
@@ -100,6 +108,8 @@
   <p class="subtitle">
     {%- set parts = [] -%}
     {%- if currentStatus -%}{%- set parts = parts|merge([currentStatus|capitalize ~ ' orders']) -%}{%- else -%}{%- set parts = parts|merge(['All orders']) -%}{%- endif -%}
+    {%- if currentMethod == 'none' -%}{%- set parts = parts|merge(['with no payment']) -%}
+    {%- elseif currentMethod -%}{%- set parts = parts|merge(['paid by ' ~ methodLabels[currentMethod]]) -%}{%- endif -%}
     {%- if currentQuery -%}{%- set parts = parts|merge(['matching “' ~ currentQuery ~ '”']) -%}{%- endif -%}
     {%- if from and to -%}{%- set parts = parts|merge([from|date('j M Y') ~ ' – ' ~ to|date('j M Y')]) -%}
     {%- elseif from -%}{%- set parts = parts|merge(['from ' ~ from|date('j M Y')]) -%}
@@ -116,6 +126,7 @@
           <th>Order</th>
           <th>Date</th>
           <th>Status</th>
+          <th>Paid by</th>
           <th>Customer</th>
           <th>Item</th>
           <th>Code</th>
@@ -134,6 +145,10 @@
             <td class="muted" style="white-space:nowrap;">{{ order.createdAt|date('d M Y') }}</td>
             <td>{{ order.statusLabel }}</td>
             <td>
+              {%- set paidBy = order.payments|filter(pay => pay.succeededAt)|map(pay => methodLabels[pay.method] ?? pay.method)|reduce((carry, m) => m in carry ? carry : carry|merge([m]), []) -%}
+              {{ paidBy ? paidBy|join(', ') : '—' }}
+            </td>
+            <td>
               {{ customer.displayName ?: (customer.email ?: 'Member #' ~ customer.id) }}
               {% if customer.displayName and customer.email %}<br><small>{{ customer.email }}</small>{% endif %}
             </td>
@@ -150,7 +165,7 @@
       </tbody>
       <tfoot>
         <tr>
-          <td colspan="7">{{ rows|length }} {{ rows|length == 1 ? 'row' : 'rows' }}</td>
+          <td colspan="8">{{ rows|length }} {{ rows|length == 1 ? 'row' : 'rows' }}</td>
           <td class="num">{{ totalQty }}</td>
           <td class="num">£{{ total }}</td>
         </tr>

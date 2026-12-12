@@ -73,8 +73,12 @@ class AdminSalesController extends AbstractController
         };
         $from = $parseDate((string) $request->query->get('from', ''));
         $to   = $parseDate((string) $request->query->get('to', ''));
+        $method = $request->query->get('method', '');
+        if (!in_array($method, [Payment::METHOD_ONLINE, Payment::METHOD_TERMINAL, Payment::METHOD_CASH, Payment::METHOD_BACS, 'none'], true)) {
+            $method = '';
+        }
 
-        $rows = $rowRepository->searchForReport($query, $status, $from, $to);
+        $rows = $rowRepository->searchForReport($query, $status, $from, $to, $method);
 
         $totalQty = 0;
         $total    = 0.0;
@@ -89,6 +93,7 @@ class AdminSalesController extends AbstractController
             'total'         => number_format($total, 2, '.', ''),
             'currentQuery'  => $query,
             'currentStatus' => $status,
+            'currentMethod' => $method,
             'from'          => $from,
             'to'            => $to,
         ]);
