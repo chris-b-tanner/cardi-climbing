@@ -3,7 +3,10 @@
 
 {% block content %}
 <div class="page-header">
-  <h1>Sales</h1>
+  <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+    <h1>Sales</h1>
+    <a href="{{ path('app_admin_sales_report') }}" class="btn btn--ghost btn--sm">Sales report</a>
+  </div>
   <a href="{{ path('app_admin_users', {context: 'new_sale'}) }}" class="btn btn--teal btn--sm">+ New sale</a>
 </div>
 

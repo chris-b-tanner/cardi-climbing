@@ -13,6 +13,7 @@ use App\Repository\EventRepository;
 use App\Repository\NoteRepository;
 use App\Repository\ProductRepository;
 use App\Repository\SalesOrderRepository;
+use App\Repository\SalesOrderRowRepository;
 use App\Repository\UserRepository;
 use App\Service\SalesOrderService;
 use App\Service\StripePaymentService;
@@ -54,6 +55,42 @@ class AdminSalesController extends AbstractController
             'total'         => $total,
             'currentQuery'  => $query,
             'currentStatus' => $status,
+        ]);
+    }
+
+    /** Printable report of every sales order row, filtered by order status, search text and date range. */
+    #[Route('/report', name: 'app_admin_sales_report')]
+    public function report(Request $request, SalesOrderRowRepository $rowRepository): Response
+    {
+        $query  = trim($request->query->get('q', ''));
+        $status = $request->query->get('status', '');
+        if (!in_array($status, [SalesOrder::STATUS_DRAFT, SalesOrder::STATUS_COMPLETE, SalesOrder::STATUS_CANCELLED], true)) {
+            $status = '';
+        }
+        $parseDate = static function (string $value): ?\DateTimeImmutable {
+            $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+            return $date ?: null;
+        };
+        $from = $parseDate((string) $request->query->get('from', ''));
+        $to   = $parseDate((string) $request->query->get('to', ''));
+
+        $rows = $rowRepository->searchForReport($query, $status, $from, $to);
+
+        $totalQty = 0;
+        $total    = 0.0;
+        foreach ($rows as $row) {
+            $totalQty += $row->getQty();
+            $total    += (float) $row->getLineTotal();
+        }
+
+        return $this->render('admin/sales/report.html.twig', [
+            'rows'          => $rows,
+            'totalQty'      => $totalQty,
+            'total'         => number_format($total, 2, '.', ''),
+            'currentQuery'  => $query,
+            'currentStatus' => $status,
+            'from'          => $from,
+            'to'            => $to,
         ]);
     }
 

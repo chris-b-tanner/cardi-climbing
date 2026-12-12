@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Sales report — Y Wal</title>
+  {#
+    Standalone page (no admin chrome) so it prints cleanly, like admin/users/print.
+    The filter bar is a plain GET form and is hidden when printing.
+  #}
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+      color: #1a1a1a;
+      padding: 2rem;
+    }
+    .print-bar {
+      display: flex; justify-content: space-between; gap: 0.5rem;
+      margin-bottom: 1.25rem;
+    }
+    .print-bar button, .print-bar a, .filters button, .filters a {
+      font-family: inherit; font-size: 0.875rem;
+      padding: 0.5rem 1rem;
+      border: 1px solid #d1d5db; border-radius: 6px;
+      background: #fff; color: #1a1a1a;
+      text-decoration: none; cursor: pointer; line-height: 1.2;
+    }
+    .print-bar button, .filters button { background: #2a9d8f; color: #fff; border-color: #2a9d8f; }
+
+    .filters {
+      display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem;
+      padding: 1rem; margin-bottom: 1.5rem;
+      background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px;
+    }
+    .filters label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #6b7280; }
+    .filters input, .filters select {
+      font-family: inherit; font-size: 0.9rem; color: #1a1a1a;
+      padding: 0.45rem 0.6rem; border: 1px solid #d1d5db; border-radius: 6px; background: #fff;
+    }
+    .filters .filters__q input { width: 260px; max-width: 100%; }
+
+    h1 { font-size: 1.35rem; margin-bottom: 0.2rem; }
+    .subtitle { color: #6b7280; font-size: 0.9375rem; margin-bottom: 1.25rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+    th {
+      font-size: 0.7rem; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.05em; color: #6b7280; background: #f9fafb;
+    }
+    .num { text-align: right; white-space: nowrap; }
+    .muted { color: #6b7280; }
+    small { color: #6b7280; }
+    td a { color: inherit; text-decoration: none; }
+    td a:hover { text-decoration: underline; }
+    tfoot td { font-weight: 600; border-top: 2px solid #1a1a1a; border-bottom: none; }
+    .empty { color: #6b7280; font-size: 0.9375rem; }
+
+    @media print {
+      @page { margin: 12mm; }
+      body { padding: 0; }
+      .print-bar, .filters { display: none; }
+      table { font-size: 9pt; }
+      th { background: none; }
+      thead { display: table-header-group; }   /* repeat column headings on each page */
+      tr { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="print-bar">
+    <a href="{{ path('app_admin_sales') }}">&larr; Back to sales</a>
+    <button type="button" onclick="window.print()">Print</button>
+  </div>
+
+  <form class="filters" method="get" action="{{ path('app_admin_sales_report') }}">
+    <label class="filters__q">Search
+      <input type="search" name="q" value="{{ currentQuery }}" placeholder="Product, code, customer name or email" autocomplete="off">
+    </label>
+    <label>Status
+      <select name="status">
+        {% for value, label in {'': 'All', 'draft': 'Draft', 'complete': 'Complete', 'cancelled': 'Cancelled'} %}
+          <option value="{{ value }}"{% if currentStatus == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>From
+      <input type="date" name="from" value="{{ from ? from|date('Y-m-d') : '' }}">
+    </label>
+    <label>To
+      <input type="date" name="to" value="{{ to ? to|date('Y-m-d') : '' }}">
+    </label>
+    <button type="submit">Filter</button>
+    <a href="{{ path('app_admin_sales_report') }}">Reset</a>
+  </form>
+
+  <h1>Sales report</h1>
+  <p class="subtitle">
+    {%- set parts = [] -%}
+    {%- if currentStatus -%}{%- set parts = parts|merge([currentStatus|capitalize ~ ' orders']) -%}{%- else -%}{%- set parts = parts|merge(['All orders']) -%}{%- endif -%}
+    {%- if currentQuery -%}{%- set parts = parts|merge(['matching “' ~ currentQuery ~ '”']) -%}{%- endif -%}
+    {%- if from and to -%}{%- set parts = parts|merge([from|date('j M Y') ~ ' – ' ~ to|date('j M Y')]) -%}
+    {%- elseif from -%}{%- set parts = parts|merge(['from ' ~ from|date('j M Y')]) -%}
+    {%- elseif to -%}{%- set parts = parts|merge(['up to ' ~ to|date('j M Y')]) -%}{%- endif -%}
+    {{ parts|join(', ') }} · printed {{ 'now'|date('j M Y H:i') }}
+  </p>
+
+  {% if rows is empty %}
+    <p class="empty">No sales rows match this filter.</p>
+  {% else %}
+    <table>
+      <thead>
+        <tr>
+          <th>Order</th>
+          <th>Date</th>
+          <th>Status</th>
+          <th>Customer</th>
+          <th>Item</th>
+          <th>Code</th>
+          <th class="num">Price</th>
+          <th class="num">Qty</th>
+          <th class="num">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          {% set order = row.order %}
+          {% set customer = order.user %}
+          {% set product = row.product %}
+          <tr>
+            <td><a href="{{ path('app_admin_sale_show', {id: order.id}) }}">#{{ order.id }}</a></td>
+            <td class="muted" style="white-space:nowrap;">{{ order.createdAt|date('d M Y') }}</td>
+            <td>{{ order.statusLabel }}</td>
+            <td>
+              {{ customer.displayName ?: (customer.email ?: 'Member #' ~ customer.id) }}
+              {% if customer.displayName and customer.email %}<br><small>{{ customer.email }}</small>{% endif %}
+            </td>
+            <td>
+              {{ product.name }}{% if product.variantValue %} <small>({{ product.variantValue }})</small>{% endif %}
+              {% if row.occurrenceDate %}<br><small>{{ row.occurrenceDate|date('D j M Y') }}</small>{% endif %}
+            </td>
+            <td class="muted">{{ product.stockProduct ? product.stockProduct.sku : '—' }}</td>
+            <td class="num">£{{ row.chargedPrice }}</td>
+            <td class="num">{{ row.qty }}</td>
+            <td class="num">£{{ row.lineTotal }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <td colspan="7">{{ rows|length }} {{ rows|length == 1 ? 'row' : 'rows' }}</td>
+          <td class="num">{{ totalQty }}</td>
+          <td class="num">£{{ total }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  {% endif %}
+
+</body>
+</html>
