@@ -19,6 +19,7 @@
     .email-wrapper{width:100%!important}
     .email-card{padding:36px 28px!important}
     .email-footer{padding:24px 28px 28px!important}
+    .email-sponsor{padding:0 28px 24px!important}
   }
 </style>
 </head>
@@ -53,6 +54,25 @@
         <tr>
           <td class="email-card" style="background-color:#ffffff;padding:48px 40px 40px;">
             {% block emailBody %}{% endblock %}
+          </td>
+        </tr>
+
+        <!-- Silver sponsor — permanent slot on every branded email -->
+        <tr>
+          <td class="email-sponsor" style="background-color:#ffffff;padding:0 40px 28px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #e5e7eb;">
+              <tr>
+                <td width="72" style="padding:20px 16px 0 0;vertical-align:middle;">
+                  <a href="https://narberthnobbler.co.uk/" style="text-decoration:none;">
+                    <img src="https://www.cardiganclimbing.org/images/partners/narberth-nobbler.png" width="64" height="63" alt="Narberth Nobbler Trail Races"
+                         style="display:block;width:64px;height:63px;border:0;">
+                  </a>
+                </td>
+                <td style="padding:20px 0 0;vertical-align:middle;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:13px;line-height:1.5;color:#6b7280;">
+                  Supported by silver sponsor <a href="https://narberthnobbler.co.uk/" style="color:#1e4f41;font-weight:700;text-decoration:none;">Narberth Nobblers</a>, who run epic trail running events in the local area
+                </td>
+              </tr>
+            </table>
           </td>
         </tr>
 
