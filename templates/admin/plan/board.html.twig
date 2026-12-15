@@ -11,11 +11,13 @@
 {% macro card(task, today) %}
   {% set blocked = task.blocked %}
   {% set overdue = task.isOverdue(today) %}
-  <details class="plan-card{{ task.done ? ' is-done' : '' }}{{ blocked ? ' is-blocked' : '' }}{{ overdue ? ' is-overdue' : '' }}" id="task-{{ task.id }}"
+  {% set lateDeps = task.lateDependencies %}
+  <details class="plan-card{{ task.done ? ' is-done' : '' }}{{ blocked ? ' is-blocked' : '' }}{{ overdue ? ' is-overdue' : '' }}{{ lateDeps ? ' is-conflict' : '' }}" id="task-{{ task.id }}"
            draggable="true" data-move-url="{{ path('app_admin_plan_task_move', {id: task.id}) }}">
     <summary>
       <span class="plan-card__title">{{ task.title }}</span>
       <span class="plan-card__meta">
+        {% if lateDeps %}<span class="plan-flag plan-flag--conflict" title="Depends on {{ lateDeps|map(d => '"' ~ d.title ~ '" (due ' ~ d.dueDate|date('j M') ~ ')')|join(', ') }}, after this task's deadline"><i class="bi bi-exclamation-triangle-fill"></i></span>{% endif %}
         {% if task.done %}<span class="plan-flag plan-flag--done" title="Done"><i class="bi bi-check-circle-fill"></i></span>{% endif %}
         {% if blocked %}<span class="plan-flag plan-flag--blocked" title="Waiting on another task"><i class="bi bi-lock-fill"></i></span>{% endif %}
         {% if task.status == 'in_progress' %}<span class="plan-flag plan-flag--progress" title="In progress"><i class="bi bi-play-circle-fill"></i></span>{% endif %}
@@ -57,7 +59,7 @@
       {% if task.dependsOn|length %}
         <div class="plan-card__links">
           <strong>Depends on</strong>
-          <ul>{% for d in task.dependsOn %}<li class="{{ d.done ? 'is-done' : '' }}"><a href="#task-{{ d.id }}" data-open-task>{{ d.title }}</a>{% if d.dueDate %} · {{ d.dueDate|date('j M') }}{% endif %}</li>{% endfor %}</ul>
+          <ul>{% for d in task.dependsOn %}<li class="{{ d.done ? 'is-done' : '' }}"><a href="#task-{{ d.id }}" data-open-task>{{ d.title }}</a>{% if d.dueDate %} · {{ d.dueDate|date('j M') }}{% endif %}{% if d in lateDeps %} <span class="plan-conflict-note">due after this task</span>{% endif %}</li>{% endfor %}</ul>
         </div>
       {% endif %}
       {% if task.dependents|length %}
@@ -131,6 +133,11 @@
   .plan-card__title { color: var(--black); line-height: 1.3; }
   .plan-card.is-done .plan-card__title { text-decoration: line-through; color: var(--muted); }
   .plan-card.is-blocked { background: #fafafa; }
+  /* Fault: something this task waits on is due after it. Wins over the blocked grey. */
+  .plan-card.is-conflict { background: #fee2e2; border-color: #fca5a5; }
+  .plan-card.is-conflict[open] { border-color: var(--red); }
+  .plan-flag--conflict { color: var(--red); }
+  .plan-conflict-note { color: var(--red); font-size: 0.7rem; font-weight: 600; }
   .plan-card__meta { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; font-size: 0.7rem; color: var(--muted); }
   .plan-card__due { font-weight: 600; }
   .plan-card__due.is-late { color: #b45309; }

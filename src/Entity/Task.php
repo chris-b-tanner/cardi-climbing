@@ -198,6 +198,29 @@ class Task
         return false;
     }
 
+    /**
+     * Unfinished tasks this one depends on whose deadline is after this task's — a fault in the plan,
+     * since this task can't be done by its deadline if it's waiting on them. Done dependencies don't
+     * count; nor does anything without a deadline.
+     *
+     * @return Task[]
+     */
+    public function getLateDependencies(): array
+    {
+        if ($this->dueDate === null || $this->isDone()) {
+            return [];
+        }
+        return array_values(array_filter(
+            $this->dependsOn->toArray(),
+            fn (Task $dep) => !$dep->isDone() && $dep->getDueDate() !== null && $dep->getDueDate() > $this->dueDate,
+        ));
+    }
+
+    public function hasDeadlineConflict(): bool
+    {
+        return $this->getLateDependencies() !== [];
+    }
+
     public function isOverdue(?\DateTimeImmutable $today = null): bool
     {
         $today ??= new \DateTimeImmutable('today');
