@@ -24,13 +24,17 @@
   tag: task.tag ? task.tag.id : 0,
   startDate: task.startDate ? task.startDate|date('Y-m-d') : '',
   dueDate: task.dueDate ? task.dueDate|date('Y-m-d') : '',
-  dependsOn: task.dependsOn|map(t => t.id),
+  dependsOn: (copyFrom ?? null) ? copyFrom.dependsOn|map(t => t.id) : task.dependsOn|map(t => t.id),
 } %}
 
 {% if error %}<div class="flash flash--error">{{ error }}</div>{% endif %}
 
 <form method="post" action="{{ isNew ? path('app_admin_plan_task_new', {id: board.id}) : path('app_admin_plan_task_edit', {id: task.id}) }}" novalidate data-task-form>
   <input type="hidden" name="_csrf_token" value="{{ csrf_token(isNew ? 'plan_task_new_' ~ board.id : 'plan_task_edit_' ~ task.id) }}">
+  {% if copyFrom ?? null %}
+    <input type="hidden" name="copyFrom" value="{{ copyFrom.id }}">
+    <p class="flash flash--info" style="margin:0 0 1rem;">Copy of &ldquo;{{ copyFrom.title }}&rdquo; — give it a title, then save.{{ copyFrom.assignee ? ' It will be assigned to ' ~ copyFrom.assignee.shortName ~ ', as the original is.' : '' }}</p>
+  {% endif %}
 
   <div class="card">
     <div class="form-group">

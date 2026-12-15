@@ -69,7 +69,8 @@
         </div>
       {% endif %}
       <div class="plan-card__actions">
-        <a href="{{ path('app_admin_plan_task_edit', {id: task.id}) }}" class="btn btn--ghost btn--sm" data-task-modal="Edit task"><i class="bi bi-pencil"></i> Edit</a>
+        <a href="{{ path('app_admin_plan_task_new', {id: task.board.id, copy: task.id}) }}" class="btn btn--ghost btn--sm" data-task-modal="Copy task" title="New task with the same milestone, stream, tag, dates, dependencies and people"><i class="bi bi-copy"></i> Copy</a>
+        <a href="{{ path('app_admin_plan_task_edit', {id: task.id}) }}" class="btn btn--ghost btn--sm plan-card__edit" data-task-modal="Edit task"><i class="bi bi-pencil"></i> Edit</a>
       </div>
     </div>
   </details>
@@ -160,6 +161,7 @@
   .plan-card__links a, .plan-card__body dd a { color: var(--teal-dk); }
   .plan-note { color: #b45309; font-size: 0.7rem; }
   .plan-card__actions { display: flex; gap: 0.4rem; align-items: center; margin-top: 0.6rem; }
+  .plan-card__edit { margin-left: auto; }
   .plan-cell__add { display: block; font-size: 0.72rem; color: var(--muted); text-decoration: none; padding: 0.2rem 0.3rem; border-radius: 4px; opacity: 0.55; }
   .plan-cell:hover .plan-cell__add, .plan-cell__add:focus { opacity: 1; }
   .plan-cell__add:hover { color: var(--teal-dk); background: #f0fdfa; }

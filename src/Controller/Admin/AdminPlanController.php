@@ -326,6 +326,25 @@ class AdminPlanController extends AbstractController
         $task->setStream($this->findIn($board->getStreams()->toArray(), $this->queryId($request, 'stream')));
         $task->setTag($this->findIn($board->getTags()->toArray(), $this->queryId($request, 'tag')));
 
+        // A card's "Copy": everything but the title and description comes from that task (?copy= on
+        // the way in, then a hidden copyFrom field). It starts as To do, for whoever had the original.
+        $copyId = $request->isMethod('POST') ? (int) $request->request->get('copyFrom', 0) : $this->queryId($request, 'copy');
+        $source = $copyId ? $taskRepository->find($copyId) : null;
+        if ($source && $source->getBoard() === $board) {
+            $task->setMilestone($source->getMilestone())
+                ->setStream($source->getStream())
+                ->setTag($source->getTag())
+                ->setStartDate($source->getStartDate())
+                ->setDueDate($source->getDueDate());
+            foreach ($source->getContacts() as $person) {
+                $task->addContact($person);
+            }
+            // Its dependencies are pre-ticked by the form from $source (copyFrom) — not linked here,
+            // which would touch the other tasks before anything's saved. On save the ticks decide.
+        } else {
+            $source = null;
+        }
+
         $error = null;
         if ($request->isMethod('POST')) {
             if (!$this->isCsrfTokenValid('plan_task_new_' . $board->getId(), $request->request->get('_csrf_token'))) {
@@ -338,15 +357,18 @@ class AdminPlanController extends AbstractController
                 /** @var User $user */
                 $user = $this->getUser();
                 $task->setCreatedBy($user);
+                if ($source) {
+                    $task->setAssignee($source->getAssignee());
+                }
                 $em->persist($task);
                 $em->flush();
 
-                $this->addFlash('success', 'Task added.');
+                $this->addFlash('success', $source ? sprintf('Task added, copied from "%s".', $source->getTitle()) : 'Task added.');
                 return $this->taskSaved($request, $board, $task);
             }
         }
 
-        return $this->renderTaskForm($task, $board, $error, $taskRepository, $userRepository);
+        return $this->renderTaskForm($task, $board, $error, $taskRepository, $userRepository, $source);
     }
 
     #[Route('/tasks/{id}/edit', name: 'app_admin_plan_task_edit', requirements: ['id' => '\d+'], methods: ['GET', 'POST'])]
@@ -684,7 +706,7 @@ class AdminPlanController extends AbstractController
         return null;
     }
 
-    private function renderTaskForm(Task $task, Board $board, ?string $error, TaskRepository $taskRepository, UserRepository $userRepository): Response
+    private function renderTaskForm(Task $task, Board $board, ?string $error, TaskRepository $taskRepository, UserRepository $userRepository, ?Task $copyFrom = null): Response
     {
         // Tasks this one can't depend on: itself, and anything already waiting on it (that would loop).
         $excluded = [];
@@ -720,6 +742,7 @@ class AdminPlanController extends AbstractController
             'error'      => $error,
             'candidates' => $candidates,
             'contactIds' => $contactIds,
+            'copyFrom'   => $copyFrom,
             'team'       => $userRepository->findTeam('firstName'),
         ], new Response(status: $error ? 422 : 200));
     }
