@@ -98,9 +98,15 @@
 
 
 
-  .plan-scroll { overflow-x: auto; padding-bottom: 0.5rem; }
+  /* The board scrolls in its own box both ways, so the column headers can stay pinned to its top
+     (sticky only works within the box that's scrolling). Once scrolled, descriptions fold away. */
+  .plan-scroll { overflow: auto; padding-bottom: 0.5rem; max-height: calc(100vh - 190px); min-height: 360px; }
   .plan-grid { --plan-col-w: 250px; display: grid; gap: 0.5rem; min-width: max-content; }
   .plan-corner, .plan-lane { position: sticky; left: 0; z-index: 2; background: var(--bg); }
+  .plan-col { position: sticky; top: 0; z-index: 3; }
+  .plan-corner { top: 0; z-index: 4; }
+  .plan-scroll.is-scrolled .plan-col__desc { display: none; }
+  .plan-scroll.is-scrolled .plan-col { box-shadow: 0 4px 8px -6px rgba(0,0,0,0.25); }
   .plan-col {
     background: #fff; border: 1px solid var(--border); border-top: 4px solid var(--col, var(--teal));
     border-radius: var(--radius); padding: 0.65rem 0.75rem;
@@ -178,7 +184,7 @@
 {% set milestones = board.milestones.toArray|merge(hasUnscheduled ? [null] : []) %}
 {% set streams = board.streams.toArray|merge(hasNoStream ? [null] : []) %}
 
-<div class="plan-scroll">
+<div class="plan-scroll" id="plan-scroll">
   <div class="plan-grid" style="grid-template-columns: 9rem repeat({{ milestones|length }}, var(--plan-col-w));"
        data-move-token="{{ csrf_token('plan_task_move_' ~ board.id) }}">
     <div class="plan-corner"></div>
@@ -235,6 +241,20 @@
 
 {% block scripts %}
 <script>
+  // Fold the column descriptions away once the board has scrolled down, leaving title and due date pinned.
+  (function () {
+    const scroll = document.getElementById('plan-scroll');
+    if (!scroll) return;
+    // Fold once past 8px, unfold only back at the top — hiding the descriptions shortens the board,
+    // so a single threshold could flip back and forth.
+    const update = function () {
+      if (scroll.scrollTop > 8) scroll.classList.add('is-scrolled');
+      else if (scroll.scrollTop < 2) scroll.classList.remove('is-scrolled');
+    };
+    scroll.addEventListener('scroll', update, {passive: true});
+    update();
+  })();
+
   // ── Drag a card to another cell to change its milestone and/or stream (nothing else changes). ──
   (function () {
     const grid = document.querySelector('.plan-grid');
