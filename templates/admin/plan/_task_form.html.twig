@@ -15,8 +15,6 @@
   tag: r.get('tag')|default(0) + 0,
   startDate: r.get('startDate'),
   dueDate: r.get('dueDate'),
-  status: r.get('status'),
-  assignee: r.get('assignee')|default(0) + 0,
   dependsOn: r.all('dependsOn')|map(id => id + 0),
 } : {
   title: task.title,
@@ -26,8 +24,6 @@
   tag: task.tag ? task.tag.id : 0,
   startDate: task.startDate ? task.startDate|date('Y-m-d') : '',
   dueDate: task.dueDate ? task.dueDate|date('Y-m-d') : '',
-  status: task.status,
-  assignee: task.assignee ? task.assignee.id : 0,
   dependsOn: task.dependsOn|map(t => t.id),
 } %}
 
@@ -71,27 +67,12 @@
         </select>
       </div>
       <div class="form-group">
-        <label for="status">Status</label>
-        <select id="status" name="status" class="form-control">
-          {% for value, label in constant('App\\Entity\\Task::STATUSES') %}
-            <option value="{{ value }}"{{ f.status == value ? ' selected' : '' }}>{{ label }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="form-group">
         <label for="startDate">Start <span style="text-transform:none;font-weight:400;">(optional)</span></label>
         <input type="date" id="startDate" name="startDate" class="form-control" value="{{ f.startDate }}">
       </div>
       <div class="form-group">
         <label for="dueDate">Deadline</label>
         <input type="date" id="dueDate" name="dueDate" class="form-control" value="{{ f.dueDate }}">
-      </div>
-      <div class="form-group">
-        <label for="assignee">Assigned to</label>
-        <select id="assignee" name="assignee" class="form-control">
-          <option value="">Nobody yet</option>
-          {% for u in team %}<option value="{{ u.id }}"{{ f.assignee == u.id ? ' selected' : '' }}>{{ u.displayName ?: u.email }}</option>{% endfor %}
-        </select>
       </div>
     </div>
   </div>

@@ -4,14 +4,15 @@
 
 {#
   The plan board (AdminPlanController::board): milestones across, streams down, each cell's tasks
-  grouped by tag. Cards open to show detail, dependencies, and Edit / Mark done. Each cell's "+"
+  grouped by tag. Cards open to show detail, dependencies, the status menu and Edit. Each cell's "+"
   adds a task already placed in that milestone and stream.
 #}
 
 {% macro card(task, today) %}
   {% set blocked = task.blocked %}
   {% set overdue = task.isOverdue(today) %}
-  <details class="plan-card{{ task.done ? ' is-done' : '' }}{{ blocked ? ' is-blocked' : '' }}{{ overdue ? ' is-overdue' : '' }}" id="task-{{ task.id }}">
+  <details class="plan-card{{ task.done ? ' is-done' : '' }}{{ blocked ? ' is-blocked' : '' }}{{ overdue ? ' is-overdue' : '' }}" id="task-{{ task.id }}"
+           draggable="true" data-move-url="{{ path('app_admin_plan_task_move', {id: task.id}) }}">
     <summary>
       <span class="plan-card__title">{{ task.title }}</span>
       <span class="plan-card__meta">
@@ -67,11 +68,6 @@
       {% endif %}
       <div class="plan-card__actions">
         <a href="{{ path('app_admin_plan_task_edit', {id: task.id}) }}" class="btn btn--ghost btn--sm" data-task-modal="Edit task"><i class="bi bi-pencil"></i> Edit</a>
-        <form method="post" action="{{ path('app_admin_plan_task_status', {id: task.id}) }}">
-          <input type="hidden" name="_csrf_token" value="{{ csrf_token('plan_task_status_' ~ task.id) }}">
-          <input type="hidden" name="status" value="{{ task.done ? 'todo' : 'done' }}">
-          <button type="submit" class="btn btn--sm {{ task.done ? 'btn--ghost' : 'btn--teal' }}">{{ task.done ? 'Reopen' : 'Mark done' }}</button>
-        </form>
       </div>
     </div>
   </details>
@@ -151,7 +147,6 @@
   .plan-card__links a, .plan-card__body dd a { color: var(--teal-dk); }
   .plan-note { color: #b45309; font-size: 0.7rem; }
   .plan-card__actions { display: flex; gap: 0.4rem; align-items: center; margin-top: 0.6rem; }
-  .plan-card__actions form { margin: 0; }
   .plan-cell__add { display: block; font-size: 0.72rem; color: var(--muted); text-decoration: none; padding: 0.2rem 0.3rem; border-radius: 4px; opacity: 0.55; }
   .plan-cell:hover .plan-cell__add, .plan-cell__add:focus { opacity: 1; }
   .plan-cell__add:hover { color: var(--teal-dk); background: #f0fdfa; }
@@ -169,6 +164,11 @@
   .plan-assign .bi { font-size: 0.65rem; color: var(--muted); margin-left: 0.15rem; }
   .plan-assign.is-empty { color: var(--muted); }
   .plan-assign:hover { color: var(--teal-dk); text-decoration: underline; }
+  /* Drag and drop between cells */
+  .plan-card[draggable="true"] > summary { cursor: grab; }
+  .plan-card.is-dragging { opacity: 0.4; }
+  .plan-cell.is-drop-target { background: #f0fdfa; border-color: var(--teal); border-style: solid; }
+  .plan-cell.is-drop-home { background: transparent; }
   .plan-card.is-flash { animation: plan-flash 1.2s ease-out; }
   @keyframes plan-flash { from { box-shadow: 0 0 0 3px var(--teal); } to { box-shadow: none; } }
 </style>
@@ -179,7 +179,8 @@
 {% set streams = board.streams.toArray|merge(hasNoStream ? [null] : []) %}
 
 <div class="plan-scroll">
-  <div class="plan-grid" style="grid-template-columns: 9rem repeat({{ milestones|length }}, var(--plan-col-w));">
+  <div class="plan-grid" style="grid-template-columns: 9rem repeat({{ milestones|length }}, var(--plan-col-w));"
+       data-move-token="{{ csrf_token('plan_task_move_' ~ board.id) }}">
     <div class="plan-corner"></div>
     {% for m in milestones %}
       {% if m %}
@@ -221,7 +222,7 @@
         <span class="plan-lane__count">{{ laneCount }} {{ laneCount == 1 ? 'task' : 'tasks' }}</span>
       </div>
       {% for m in milestones %}
-        <div class="plan-cell">{{ _self.cell(cells[m ? m.id : 0][sid] ?? [], board, today, m, s) }}</div>
+        <div class="plan-cell" data-milestone="{{ m ? m.id : 0 }}" data-stream="{{ sid }}">{{ _self.cell(cells[m ? m.id : 0][sid] ?? [], board, today, m, s) }}</div>
       {% endfor %}
     {% endfor %}
   </div>
@@ -234,6 +235,62 @@
 
 {% block scripts %}
 <script>
+  // ── Drag a card to another cell to change its milestone and/or stream (nothing else changes). ──
+  (function () {
+    const grid = document.querySelector('.plan-grid');
+    if (!grid) return;
+    const token = grid.dataset.moveToken;
+    let dragged = null, homeCell = null;
+
+    grid.addEventListener('dragstart', function (e) {
+      const card = e.target.closest && e.target.closest('.plan-card[draggable="true"]');
+      if (!card) return;
+      dragged = card;
+      homeCell = card.closest('.plan-cell');
+      card.classList.add('is-dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', card.id);
+    });
+    grid.addEventListener('dragend', function () {
+      if (dragged) dragged.classList.remove('is-dragging');
+      grid.querySelectorAll('.is-drop-target').forEach(function (c) { c.classList.remove('is-drop-target'); });
+      dragged = null; homeCell = null;
+    });
+    grid.addEventListener('dragover', function (e) {
+      const cell = e.target.closest('.plan-cell');
+      if (!dragged || !cell) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (cell !== homeCell && !cell.classList.contains('is-drop-target')) {
+        grid.querySelectorAll('.is-drop-target').forEach(function (c) { c.classList.remove('is-drop-target'); });
+        cell.classList.add('is-drop-target');
+      }
+    });
+    grid.addEventListener('dragleave', function (e) {
+      const cell = e.target.closest('.plan-cell');
+      if (cell && !cell.contains(e.relatedTarget)) cell.classList.remove('is-drop-target');
+    });
+    grid.addEventListener('drop', function (e) {
+      const cell = e.target.closest('.plan-cell');
+      if (!dragged || !cell) return;
+      e.preventDefault();
+      const card = dragged;
+      if (cell === homeCell) return;   // dropped where it started: nothing to do
+      cell.classList.remove('is-drop-target');
+
+      // Show it in the new cell straight away; the reload then puts it under the right tag heading.
+      cell.insertBefore(card, cell.querySelector('.plan-cell__add'));
+      const body = new FormData();
+      body.append('_csrf_token', token);
+      body.append('milestone', cell.dataset.milestone);
+      body.append('stream', cell.dataset.stream);
+      fetch(card.dataset.moveUrl, {method: 'POST', body: body, headers: {'X-Requested-With': 'XMLHttpRequest'}})
+        .then(function (r) { return r.json().then(function (data) { if (!r.ok) throw new Error(data.error || 'Move failed'); return data; }); })
+        .then(function () { location.hash = card.id; location.reload(); })
+        .catch(function (err) { alert('Couldn\'t move the task: ' + err.message); location.reload(); });
+    });
+  })();
+
   // Following a task link ("Depends on", "Unlocks") opens that card and scrolls to it, as does
   // arriving with #task-N in the address (after saving a task, or marking it done).
   function showCard(card) {

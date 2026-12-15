@@ -375,6 +375,39 @@ class AdminPlanController extends AbstractController
         return $this->renderTaskForm($task, $board, $error, $taskRepository, $userRepository);
     }
 
+    /**
+     * Drag and drop on the board: moves a task to another milestone and/or stream (0 for none).
+     * Only those two change — dates, tag, assignee and the rest stay as they are.
+     */
+    #[Route('/tasks/{id}/move', name: 'app_admin_plan_task_move', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function taskMove(Request $request, Task $task, EntityManagerInterface $em): JsonResponse
+    {
+        $board = $task->getBoard();
+        if (!$board || !$this->isCsrfTokenValid('plan_task_move_' . $board->getId(), $request->request->get('_csrf_token'))) {
+            return $this->json(['error' => 'Access denied.'], 403);
+        }
+
+        $milestoneId = (int) $request->request->get('milestone', 0);
+        $streamId    = (int) $request->request->get('stream', 0);
+        $milestone   = $this->findIn($board->getMilestones()->toArray(), $milestoneId);
+        $stream      = $this->findIn($board->getStreams()->toArray(), $streamId);
+        if (($milestoneId && !$milestone) || ($streamId && !$stream)) {
+            return $this->json(['error' => 'That column or row isn\'t on this plan.'], 422);
+        }
+
+        if ($task->getMilestone() === $milestone && $task->getStream() === $stream) {
+            return $this->json(['moved' => false]);
+        }
+
+        $task->setMilestone($milestone)->setStream($stream);
+        $em->flush();
+
+        $this->addFlash('success', sprintf('Moved "%s" to %s · %s.', $task->getTitle(),
+            $milestone?->getTitle() ?? 'Unscheduled', $stream?->getName() ?? 'No stream'));
+
+        return $this->json(['moved' => true]);
+    }
+
     /** The card's "Mark done" / "Reopen" button. */
     #[Route('/tasks/{id}/status', name: 'app_admin_plan_task_status', requirements: ['id' => '\d+'], methods: ['POST'])]
     public function taskStatus(Request $request, Task $task, EntityManagerInterface $em): Response
@@ -590,23 +623,6 @@ class AdminPlanController extends AbstractController
             return 'The start date is after the deadline.';
         }
 
-        $status = $r->get('status', Task::STATUS_TODO);
-        if (!isset(Task::STATUSES[$status])) {
-            return 'Choose a valid status.';
-        }
-
-        $assignee = null;
-        if ($assigneeId = (int) $r->get('assignee')) {
-            foreach ($userRepository->findTeam() as $member) {
-                if ($member->getId() === $assigneeId) {
-                    $assignee = $member;
-                }
-            }
-            if (!$assignee) {
-                return 'Assign the task to someone on the team.';
-            }
-        }
-
         $boardTasks = [];
         foreach ($taskRepository->findBy(['board' => $board]) as $other) {
             $boardTasks[$other->getId()] = $other;
@@ -636,18 +652,16 @@ class AdminPlanController extends AbstractController
             $contacts[] = $team[(int) $id];
         }
 
-        // All valid — apply.
-        /** @var User $me */
-        $me = $this->getUser();
+        // All valid — apply. Status and assignee aren't on this form: they're changed with the
+        // status menu and the Assign modal (taskStatus(), taskAssign()), so a new task starts as
+        // "To do" for nobody and an edit leaves both as they are.
         $task->setTitle($title)
             ->setDescription(trim(str_replace("\r\n", "\n", $r->get('description', ''))) ?: null)
             ->setMilestone($milestone)
             ->setStream($stream)
             ->setTag($tag)
             ->setStartDate($start)
-            ->setDueDate($due)
-            ->setStatus($status, $me)
-            ->setAssignee($assignee);
+            ->setDueDate($due);
 
         foreach ($task->getDependsOn()->toArray() as $existing) {
             if (!in_array($existing, $dependsOn, true)) {
