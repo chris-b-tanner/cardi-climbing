@@ -48,7 +48,8 @@
         <select id="milestone" name="milestone" class="form-control">
           <option value="">Unscheduled</option>
           {% for m in board.milestones %}
-            <option value="{{ m.id }}"{{ f.milestone == m.id ? ' selected' : '' }}>{{ m.title }}</option>
+            <option value="{{ m.id }}"{{ f.milestone == m.id ? ' selected' : '' }}
+                    {% if m.endDate %}data-deadline="{{ m.endDate|date('Y-m-d') }}" data-deadline-label="{{ m.endDate|date('j M Y') }}"{% endif %}>{{ m.title }}</option>
           {% endfor %}
         </select>
       </div>
@@ -74,13 +75,23 @@
         <label for="dueDate">Deadline</label>
         <input type="date" id="dueDate" name="dueDate" class="form-control" value="{{ f.dueDate }}">
       </div>
+      {# The grid cell to the right of Deadline. Shown when the chosen milestone has a deadline;
+         fills the date in (see initTaskForm). #}
+      <div class="form-group deadline-use">
+        <button type="button" class="btn btn--ghost btn--sm" data-use-milestone-deadline hidden></button>
+      </div>
     </div>
   </div>
 
   <div class="card">
-    <div class="form-group">
-      <label>Depends on</label>
-      <p class="form-hint" style="margin:0 0 0.5rem;">This task shows as waiting until these are done.</p>
+    {# Collapsed to keep the form short; the summary still says how many are ticked. #}
+    {% set depCount = candidates|filter(t => t.id in f.dependsOn)|length %}
+    <details class="form-group dep-section">
+      <summary>
+        <span class="dep-section__title">Depends on</span>
+        <span class="dep-section__count" data-dep-count>{{ depCount ? depCount ~ ' selected' : 'None' }}</span>
+      </summary>
+      <p class="form-hint" style="margin:0.5rem 0;">This task shows as waiting until these are done.</p>
       {% if candidates is empty %}
         <p class="form-hint">No other tasks on this plan yet.</p>
       {% else %}
@@ -108,7 +119,7 @@
       {% if not isNew and task.dependents|length %}
         <p class="form-hint">Waiting on this task: {% for d in task.dependents %}{{ d.title }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
       {% endif %}
-    </div>
+    </details>
 
     <fieldset class="form-group people-picker" style="margin-bottom:0;">
       <legend>Linked people</legend>

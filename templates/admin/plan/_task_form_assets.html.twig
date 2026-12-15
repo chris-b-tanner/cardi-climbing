@@ -11,6 +11,16 @@
   /* The rows' display: flex would otherwise beat the hidden attribute the filter sets. */
   .dep-picker label[hidden], .dep-picker__group[hidden] { display: none; }
   .dep-picker__none { font-size: 0.85rem; color: var(--muted); padding: 0.4rem 0; margin: 0; }
+  /* Sits beside the Deadline field, lined up with the date box rather than its label. */
+  .dep-section > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 0.5rem; }
+  .dep-section > summary::-webkit-details-marker { display: none; }
+  .dep-section > summary::before { content: "\25B8"; color: var(--muted); font-size: 0.8rem; transition: transform 0.15s; }
+  .dep-section[open] > summary::before { transform: rotate(90deg); }
+  .dep-section__title { font-size: 0.8rem; font-weight: 600; }
+  .dep-section__count { font-size: 0.75rem; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 0.05rem 0.5rem; }
+  .deadline-use { display: flex; align-items: flex-end; }
+  .deadline-use .btn { min-height: 2.35rem; white-space: nowrap; }
+  .deadline-use .btn[hidden] { display: none; }
   .dep-picker__chosen { font-size: 0.75rem; color: var(--muted); padding: 0.4rem 0.6rem; border-top: 1px solid var(--border); }
 
   .people-picker { border: 0; padding: 0; margin: 0; }
@@ -23,13 +33,40 @@
   // Wires up a task form inside root: the dependency filter and its count. Called on page load
   // for the full page, and each time the board's modal loads a form.
   window.initTaskForm = window.initTaskForm || function (root) {
+    // "Use milestone deadline (date)" beside Deadline: follows the milestone picked above it.
+    const milestone = root.querySelector('#milestone');
+    const due = root.querySelector('#dueDate');
+    const useDeadline = root.querySelector('[data-use-milestone-deadline]');
+    if (milestone && due && useDeadline) {
+      const refresh = function () {
+        const option = milestone.selectedOptions[0];
+        const date = option ? option.dataset.deadline : '';
+        useDeadline.hidden = !date;
+        if (date) {
+          useDeadline.textContent = 'Use milestone deadline (' + option.dataset.deadlineLabel + ')';
+          useDeadline.dataset.date = date;
+          useDeadline.disabled = due.value === date;   // already set to it
+        }
+      };
+      milestone.addEventListener('change', refresh);
+      due.addEventListener('input', refresh);
+      useDeadline.addEventListener('click', function () {
+        due.value = useDeadline.dataset.date;
+        due.dispatchEvent(new Event('input', {bubbles: true}));
+        due.focus();
+      });
+      refresh();
+    }
+
     const filter = root.querySelector('[data-dep-filter]');
     const list = root.querySelector('[data-dep-list]');
     const chosen = root.querySelector('[data-dep-chosen]');
     const none = root.querySelector('[data-dep-none]');
+    const count = root.querySelector('[data-dep-count]');
     function updateChosen() {
       const n = list.querySelectorAll('input:checked').length;
       chosen.textContent = n ? n + (n === 1 ? ' task' : ' tasks') + ' selected' : 'None selected';
+      if (count) count.textContent = n ? n + ' selected' : 'None';
     }
     if (filter && list) {
       filter.addEventListener('input', function () {
