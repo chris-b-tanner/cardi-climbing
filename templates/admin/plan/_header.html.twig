@@ -44,6 +44,9 @@
   </div>
   {% if view != 'mine' %}
   <div class="btn-row">
+    {% if is_granted('ROLE_ADMIN') %}
+      <a href="{{ path('app_admin_settings_plan_edit', {id: board.id}) }}" class="btn btn--ghost btn--sm" title="Edit plan: name, description, streams and tags" aria-label="Edit plan"><i class="bi bi-pencil"></i></a>
+    {% endif %}
     <a href="{{ path('app_admin_plan_milestone_new', {id: board.id}) }}" class="btn btn--ghost btn--sm">+ Milestone</a>
     <a href="{{ path('app_admin_plan_task_new', {id: board.id}) }}" class="btn btn--teal btn--sm" data-task-modal="New task">+ Task</a>
   </div>
