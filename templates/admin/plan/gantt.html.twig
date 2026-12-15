@@ -38,8 +38,14 @@
   .gantt.is-weeks .gantt__week { display: block; }
   .gantt__weekline { display: none; position: absolute; top: 0; bottom: 0; border-left: 1px solid #e2e8f0; }
   .gantt.is-weeks .gantt__weekline { display: block; }
-  /* Weeks view: a faint line per day, so a drag can be judged to the day. */
-  .gantt.is-weeks .gantt__overlay { background-image: repeating-linear-gradient(to right, transparent 0 calc(var(--day) - 1px), #f1f5f9 calc(var(--day) - 1px) var(--day)); }
+  /* Weeks view: weekends shaded, and a faint line per day so a drag can be judged to the day.
+     The weekend pattern repeats every 7 days from the first Monday shown (--week-shift days in). */
+  .gantt.is-weeks .gantt__overlay {
+    background-image:
+      repeating-linear-gradient(to right, transparent 0 calc(var(--day) - 1px), #f1f5f9 calc(var(--day) - 1px) var(--day)),
+      repeating-linear-gradient(to right, transparent 0 calc(var(--day) * 5), rgba(15, 23, 42, 0.045) calc(var(--day) * 5) calc(var(--day) * 7));
+    background-position: 0 0, calc(var(--day) * var(--week-shift, 0)) 0;
+  }
 
   /* Dragging bars: the middle moves the task, the ends change start or deadline. */
   .gantt__bar { cursor: grab; touch-action: none; user-select: none; }
@@ -150,7 +156,7 @@
     </div>
 
     <div class="gantt__body" id="gantt-body">
-      <div class="gantt__overlay">
+      <div class="gantt__overlay" style="--week-shift: {{ weeks is empty ? 0 : weeks|first.offset }};">
         {% for m in months %}<div class="gantt__monthline" style="left: calc(var(--day) * {{ m.offset }});"></div>{% endfor %}
         {% for w in weeks %}<div class="gantt__weekline" style="left: calc(var(--day) * {{ w.offset }});"></div>{% endfor %}
         {% for p in phases %}
