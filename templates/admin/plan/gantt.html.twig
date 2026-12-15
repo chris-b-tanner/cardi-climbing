@@ -86,7 +86,7 @@
   .gantt__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--black); text-decoration: none; }
   .gantt__title:hover { color: var(--teal-dk); text-decoration: underline; }
   .gantt__row.is-done .gantt__title { text-decoration: line-through; color: var(--muted); }
-  .gantt__tag { flex-shrink: 0; font-size: 0.58rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.08rem 0.3rem; border-radius: 3px; }
+  .gantt__tag { flex-shrink: 0; min-width: 1.15rem; text-align: center; font-size: 0.58rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.08rem 0.3rem; border-radius: 3px; }
   .gantt__due { flex-shrink: 0; font-size: 0.7rem; color: var(--muted); width: 3.6rem; text-align: right; }
   .gantt__due.is-overdue { color: var(--red); font-weight: 600; }
 
@@ -186,7 +186,7 @@
           <div class="gantt__row{{ task.done ? ' is-done' : '' }}" id="task-{{ task.id }}">
             <div class="gantt__label">
               <a href="{{ editUrl }}" class="gantt__title" data-task-modal="Edit task" title="{{ task.title }}">{{ task.title }}</a>
-              {% if task.tag %}<span class="gantt__tag" style="background:{{ task.tag.effectiveColor }};color:{{ task.tag.textColor }};">{{ task.tag.name }}</span>{% endif %}
+              {% if task.tag %}<span class="gantt__tag" style="background:{{ task.tag.effectiveColor }};color:{{ task.tag.textColor }};" title="{{ task.tag.name }}" aria-label="{{ task.tag.name }}">{{ task.tag.name|first|upper }}</span>{% endif %}
               <span class="gantt__due{{ overdue ? ' is-overdue' : '' }}">{{ task.dueDate ? task.dueDate|date('j M') : '' }}</span>
             </div>
             <div class="gantt__track">
