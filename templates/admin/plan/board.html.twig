@@ -111,10 +111,15 @@
   .plan-scroll.is-scrolled .plan-col__desc { display: none; }
   .plan-scroll.is-scrolled .plan-col { box-shadow: 0 4px 8px -6px rgba(0,0,0,0.25); }
   .plan-col {
-    background: #fff; border: 1px solid var(--border); border-top: 4px solid var(--col, var(--teal));
-    border-radius: var(--radius); padding: 0.65rem 0.75rem;
+    background: #fff; border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 0.4rem 0.5rem 0.5rem;
   }
-  .plan-col__title { font-size: 0.95rem; font-weight: 600; color: var(--black); margin: 0.15rem 0 0; line-height: 1.25; }
+  /* Matches .gantt__phase on the Gantt. */
+  .plan-col__band {
+    margin: 0; padding: 0.2rem 0.4rem; border-radius: 4px; background: var(--col, var(--teal)); color: #fff;
+    font-size: 0.68rem; font-weight: 600; line-height: 1.4; text-align: right;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
   .plan-col__desc { font-size: 0.75rem; color: var(--muted); margin: 0.35rem 0 0; line-height: 1.4; }
 
   .plan-lane { padding: 0.6rem 0.5rem 0 0; }
@@ -165,7 +170,7 @@
   .plan-cell__add { display: block; font-size: 0.72rem; color: var(--muted); text-decoration: none; padding: 0.2rem 0.3rem; border-radius: 4px; opacity: 0.55; }
   .plan-cell:hover .plan-cell__add, .plan-cell__add:focus { opacity: 1; }
   .plan-cell__add:hover { color: var(--teal-dk); background: #f0fdfa; }
-  .plan-col__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.4rem; }
+  .plan-col__head { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; margin-top: 0.35rem; }
   .plan-col__tools { display: flex; gap: 0.1rem; flex-shrink: 0; }
   .plan-col__tools form { margin: 0; }
   .plan-col__tools a, .plan-col__tools button {
@@ -174,7 +179,7 @@
   }
   .plan-col__tools a:hover, .plan-col__tools button:hover:not(:disabled) { color: var(--black); background: var(--bg); }
   .plan-col__tools button:disabled { opacity: 0.25; cursor: default; }
-  .plan-col__dates { font-size: 0.7rem; color: var(--muted); margin-top: 0.2rem; }
+  .plan-col__dates { font-size: 0.72rem; font-weight: 600; color: var(--black); }
   .plan-assign { font: inherit; background: none; border: 0; padding: 0; cursor: pointer; color: var(--black); text-align: left; }
   .plan-assign .bi { font-size: 0.65rem; color: var(--muted); margin-left: 0.15rem; }
   .plan-assign.is-empty { color: var(--muted); }
@@ -200,10 +205,10 @@
     {% for m in milestones %}
       {% if m %}
         <div class="plan-col" style="--col: {{ m.color ?: 'var(--teal)' }};">
+          {# Same band as the Gantt's phase headers: the milestone's colour, its name right-aligned. #}
+          <h2 class="plan-col__band" title="{{ m.title }}">{{ m.title }}</h2>
           <div class="plan-col__head">
-            <div>
-              <h2 class="plan-col__title">{{ m.title }}</h2>
-            </div>
+            <span class="plan-col__dates">{{ m.endDate ? 'Due ' ~ m.endDate|date('j M Y') : 'No deadline' }}</span>
             <div class="plan-col__tools">
               {% for dir in ['left', 'right'] %}
                 <form method="post" action="{{ path('app_admin_plan_milestone_move', {id: m.id}) }}">
@@ -218,13 +223,10 @@
               <a href="{{ path('app_admin_plan_milestone_edit', {id: m.id}) }}" title="Edit milestone" aria-label="Edit {{ m.title }}"><i class="bi bi-pencil"></i></a>
             </div>
           </div>
-          {% if m.endDate %}
-            <div class="plan-col__dates">Due {{ m.endDate|date('j M Y') }}</div>
-          {% endif %}
           {% if m.description %}<p class="plan-col__desc">{{ m.description|nl2br }}</p>{% endif %}
         </div>
       {% else %}
-        <div class="plan-col"><h2 class="plan-col__title">Unscheduled</h2></div>
+        <div class="plan-col" style="--col: #94a3b8;"><h2 class="plan-col__band">Unscheduled</h2></div>
       {% endif %}
     {% endfor %}
 
