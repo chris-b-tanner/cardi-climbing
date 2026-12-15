@@ -1,0 +1,192 @@
+{% extends 'admin/base.html.twig' %}
+{% import 'admin/plan/_status_menu.html.twig' as status_menu %}
+{% block title %}{{ isMe ? 'My tasks' : 'Tasks for ' ~ (person.displayName ?: person.email) }} — Plan{% endblock %}
+
+{#
+  My tasks (AdminPlanController::mine): everything assigned to one team member across every plan,
+  grouped by phase in plan order, then what they finished in the last fortnight. Titles open the shared edit
+  modal; "Done" marks a task done and comes back here.
+#}
+
+{% macro row(task, today, returnTo, person, showPlan = false) %}
+  {% import 'admin/plan/_status_menu.html.twig' as status_menu %}
+  {% set due = task.dueDate %}
+  {% set days = due ? ((due|date('U') - today|date('U')) / 86400)|round : null %}
+  <li class="my-task{{ task.done ? ' is-done' : '' }}" id="task-{{ task.id }}">
+    <form method="post" action="{{ path('app_admin_plan_task_status', {id: task.id}) }}" class="my-task__check">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token('plan_task_status_' ~ task.id) }}">
+      <input type="hidden" name="status" value="{{ task.done ? 'todo' : 'done' }}">
+      <input type="hidden" name="returnTo" value="{{ returnTo }}#task-{{ task.id }}">
+      <button type="submit" title="{{ task.done ? 'Reopen' : 'Mark done' }}" aria-label="{{ task.done ? 'Reopen' : 'Mark done' }}: {{ task.title }}">
+        <i class="bi {{ task.done ? 'bi-check-circle-fill' : 'bi-circle' }}"></i>
+      </button>
+    </form>
+    <div class="my-task__main">
+      <a href="{{ path('app_admin_plan_task_edit', {id: task.id}) }}" class="my-task__title" data-task-modal="Edit task">{{ task.title }}</a>
+      <div class="my-task__meta">
+        {% if task.tag %}<span class="my-task__tag" style="background:{{ task.tag.effectiveColor }};color:{{ task.tag.textColor }};">{{ task.tag.name }}</span>{% endif %}
+        {% if showPlan and task.board %}<span>{{ task.board.name }}{{ task.milestone ? ' · ' ~ task.milestone.title : '' }}</span>{% endif %}
+        {% if task.stream %}<span>{{ task.stream.name }}</span>{% endif %}
+        {% if task.board %}<a href="{{ path('app_admin_plan_board', {id: task.board.id}) }}#task-{{ task.id }}" title="Show on the board"><i class="bi bi-kanban"></i></a>{% endif %}
+        {{ status_menu.button(task) }}
+        {% if task.assignee is null or task.assignee.id != person.id %}
+          <span class="my-task__involved" title="Linked to this task{{ task.assignee ? ', assigned to ' ~ (task.assignee.displayName ?: task.assignee.email) : '' }}">Involved</span>
+        {% endif %}
+        <button type="button" class="my-task__assign plan-assign-trigger"
+                data-assign-url="{{ path('app_admin_plan_task_assign', {id: task.id, returnTo: returnTo ~ '#task-' ~ task.id}) }}"
+                data-csrf="{{ csrf_token('plan_task_assign_' ~ task.id) }}" title="Reassign">
+          <i class="bi bi-person" aria-hidden="true"></i> Reassign
+        </button>
+      </div>
+      {% if task.blocked %}
+        {% set waiting = task.dependsOn|filter(d => not d.done) %}
+        <div class="my-task__waiting"><i class="bi bi-lock-fill"></i> Waiting on {{ waiting|map(d => d.title ~ (d.assignee ? ' (' ~ d.assignee.shortName ~ ')' : ''))|join(', ') }}</div>
+      {% endif %}
+    </div>
+    <div class="my-task__due{{ not task.done and days is not null and days < 0 ? ' is-overdue' : '' }}">
+      {% if task.done %}
+        Done {{ task.completedAt|date('j M') }}
+      {% elseif due %}
+        <strong>{{ due|date('D j M') }}</strong>
+        <span>
+          {%- if days < -1 %}{{ -days }} days overdue
+          {%- elseif days == -1 %}Yesterday
+          {%- elseif days == 0 %}Today
+          {%- elseif days == 1 %}Tomorrow
+          {%- elseif days < 14 %}In {{ days }} days
+          {%- else %}In {{ (days / 7)|round }} weeks{% endif -%}
+        </span>
+      {% else %}
+        <span>No deadline</span>
+      {% endif %}
+    </div>
+  </li>
+{% endmacro %}
+
+{% block content %}
+{% if board %}
+  {{ include('admin/plan/_header.html.twig') }}
+{% else %}
+  <div class="page-header"><h1><a href="{{ path('app_admin_plan') }}" class="page-header__crumb">Plan</a> &raquo; My tasks</h1></div>
+{% endif %}
+
+<style>
+  .my-for { flex-wrap: wrap; display: flex; gap: 0.5rem; align-items: center; font-size: 0.85rem; color: var(--muted); margin-bottom: 1.25rem; }
+  .my-for select { font: inherit; padding: 0.35rem 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+
+  .my-plan { max-width: 900px; margin-bottom: 2rem; }
+  .my-plan__head { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; border-bottom: 2px solid var(--black); padding-bottom: 0.35rem; margin-bottom: 0.9rem; }
+  .my-plan__head h2 { font-size: 1.05rem; font-weight: 700; margin: 0; }
+  .my-plan__head h2 a { color: var(--black); text-decoration: none; }
+  .my-plan__head h2 a:hover { color: var(--teal-dk); text-decoration: underline; }
+  .my-plan__head .count { font-size: 0.8rem; color: var(--muted); }
+  .my-section { margin-bottom: 1.5rem; max-width: 900px; }
+  .my-section h2, .my-section h3 { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 0.5rem; display: flex; gap: 0.5rem; align-items: baseline; }
+  .my-section h2 .count, .my-section h3 .count { font-weight: 500; }
+  .my-phase { color: var(--black); border-left: 4px solid var(--phase); padding-left: 0.5rem; }
+  .my-overdue { color: var(--red); font-weight: 600; text-transform: none; letter-spacing: 0; font-size: 0.75rem; }
+  .my-dates { font-weight: 500; text-transform: none; letter-spacing: 0; font-size: 0.75rem; margin-left: auto; }
+  .my-list { list-style: none; margin: 0; padding: 0; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); }
+
+  .my-task { display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.65rem 0.85rem; border-top: 1px solid var(--border); }
+  .my-task:first-child { border-top: 0; }
+  .my-task.is-flash { animation: my-flash 1.6s ease-out; }
+  @keyframes my-flash { from { background: #ccfbf1; } to { background: transparent; } }
+  .my-task__check { margin: 0; }
+  .my-task__check button { background: none; border: 0; padding: 0.1rem; cursor: pointer; font-size: 1.15rem; color: #9ca3af; line-height: 1; }
+  .my-task__check button:hover { color: var(--teal-dk); }
+  .my-task.is-done .my-task__check button { color: var(--teal-dk); }
+  .my-task__main { flex: 1; min-width: 0; }
+  .my-task__title { font-weight: 500; color: var(--black); text-decoration: none; }
+  .my-task__title:hover { color: var(--teal-dk); text-decoration: underline; }
+  .my-task.is-done .my-task__title { text-decoration: line-through; color: var(--muted); }
+  .my-task__meta { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; font-size: 0.75rem; color: var(--muted); margin-top: 0.2rem; }
+  .my-task__meta a { color: var(--muted); }
+  .my-task__meta a:hover { color: var(--teal-dk); }
+  .my-task__tag { font-size: 0.6rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.08rem 0.35rem; border-radius: 3px; }
+  .my-involved { display: inline-flex; gap: 0.35rem; align-items: center; margin-left: 0.75rem; }
+  .my-task__involved { font-size: 0.68rem; font-weight: 600; color: #6d28d9; background: #ede9fe; border-radius: 999px; padding: 0.05rem 0.45rem; }
+  .my-task__assign { font: inherit; font-size: 0.75rem; background: none; border: 0; padding: 0; color: var(--muted); cursor: pointer; }
+  .my-task__assign:hover { color: var(--teal-dk); text-decoration: underline; }
+  .my-task__waiting { font-size: 0.75rem; color: #6b7280; margin-top: 0.25rem; }
+  .my-task__due { flex-shrink: 0; text-align: right; font-size: 0.8rem; color: var(--black); }
+  .my-task__due span { display: block; font-size: 0.72rem; color: var(--muted); }
+  .my-task__due.is-overdue, .my-task__due.is-overdue span { color: var(--red); }
+
+  .my-empty { max-width: 900px; padding: 2rem; text-align: center; color: var(--muted); background: #fff; border: 1px dashed var(--border); border-radius: var(--radius); }
+</style>
+
+<form class="my-for" method="get">
+  <span class="plan-search">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    <input type="search" name="q" value="{{ currentSearch }}" placeholder="Search tasks…" aria-label="Search task titles and descriptions" autocomplete="off">
+  </span>
+  <label for="my-for">Showing tasks for</label>
+  <select id="my-for" name="for" onchange="this.form.submit()">
+    {% for u in team %}<option value="{{ u.id }}"{{ u.id == person.id ? ' selected' : '' }}>{{ u.id == app.user.id ? 'Me (' ~ (u.displayName ?: u.email) ~ ')' : (u.displayName ?: u.email) }}</option>{% endfor %}
+  </select>
+  <label class="my-involved">Status
+    <select name="status" onchange="this.form.submit()">
+      <option value="">Any</option>
+      {% for value, label in constant('App\\Entity\\Task::STATUSES') %}<option value="{{ value }}"{{ currentStatus == value ? ' selected' : '' }}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="my-involved"><input type="checkbox" name="involved" value="1"{{ includeInvolved ? ' checked' : '' }} onchange="this.form.submit()">
+    Include tasks {{ isMe ? 'I\'m' : (person.firstName ?: person.displayName) ~ ' is' }} involved in</label>
+</form>
+
+{% set returnTo = app.request.requestUri %}
+
+{% if openCount == 0 and done is empty and currentSearch %}
+  <div class="my-empty">No tasks match &ldquo;{{ currentSearch }}&rdquo;{{ currentStatus ? ' with that status' : '' }}.</div>
+{% elseif openCount == 0 and done is empty and currentStatus %}
+  <div class="my-empty">No {{ isMe ? 'tasks of yours' : 'tasks' }} are {{ constant('App\\Entity\\Task::STATUSES')[currentStatus]|lower }}{{ currentStatus == 'done' ? ' in the last 2 weeks' : '' }}.</div>
+{% elseif openCount == 0 and done is empty %}
+  <div class="my-empty">
+    {{ isMe ? 'Nothing is assigned to you yet.' : 'Nothing is assigned to ' ~ (person.firstName ?: person.displayName) ~ ' yet.' }}
+    Assign tasks from a task's edit form.
+  </div>
+{% else %}
+  {% if openCount == 0 and not currentStatus and not currentSearch %}<div class="my-empty" style="margin-bottom:1.5rem;">All caught up — nothing open.</div>{% endif %}
+  {% for plan in plans %}
+    <div class="my-plan">
+      <div class="my-plan__head">
+        <h2>{% if plan.board %}<a href="{{ path('app_admin_plan_board', {id: plan.board.id}) }}">{{ plan.board.name }}</a>{% else %}No plan{% endif %}</h2>
+        <span class="count">{{ plan.count }} open</span>
+        {% if plan.overdue %}<span class="my-overdue">{{ plan.overdue }} overdue</span>{% endif %}
+      </div>
+      {% for phase in plan.phases %}
+        {% set m = phase.milestone %}
+        <section class="my-section" style="--phase: {{ m and m.color ? m.color : 'var(--border)' }};">
+          <h3>
+            <span class="my-phase">{{ m ? m.title : 'No phase' }}</span>
+            <span class="count">{{ phase.tasks|length }}</span>
+            {% if phase.overdue %}<span class="my-overdue">{{ phase.overdue }} overdue</span>{% endif %}
+            {% if m and m.endDate %}<span class="my-dates">Due {{ m.endDate|date('j M Y') }}</span>{% endif %}
+          </h3>
+          <ul class="my-list">{% for task in phase.tasks %}{{ _self.row(task, today, returnTo, person) }}{% endfor %}</ul>
+        </section>
+      {% endfor %}
+    </div>
+  {% endfor %}
+  {% if done is not empty %}
+    <section class="my-section">
+      <h2>Done in the last 2 weeks <span class="count">{{ done|length }}</span></h2>
+      <ul class="my-list">{% for task in done %}{{ _self.row(task, today, returnTo, person, true) }}{% endfor %}</ul>
+    </section>
+  {% endif %}
+{% endif %}
+
+{{ include('admin/plan/_task_modal.html.twig') }}
+{% include 'admin/_assign_modal.html.twig' with {prefix: 'plan-assign'} %}
+{{ include('admin/plan/_status_menu.html.twig') }}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  if (/^#task-\d+$/.test(location.hash)) {
+    const row = document.querySelector(location.hash);
+    if (row) { row.scrollIntoView({block: 'center'}); row.classList.add('is-flash'); }
+  }
+</script>
+{% endblock %}

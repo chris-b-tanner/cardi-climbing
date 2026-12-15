@@ -97,14 +97,14 @@ class AdminPaymentController extends AbstractController
         }
 
         if ($payment->getStatus() === Payment::STATUS_SUCCEEDED) {
-            $this->addFlash('error', 'A succeeded payment can\'t be deleted — it\'s kept as a record.');
+            $this->addFlash('error', 'A successful receipt can\'t be deleted — it\'s kept as a record.');
             return $this->redirectToRoute('app_admin_payments');
         }
 
         $em->remove($payment);
         $em->flush();
 
-        $this->addFlash('success', 'Payment deleted.');
+        $this->addFlash('success', 'Receipt deleted.');
 
         return $this->redirectToRoute('app_admin_payments');
     }

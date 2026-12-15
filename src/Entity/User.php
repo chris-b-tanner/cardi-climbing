@@ -329,6 +329,20 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
      * The name to head this contact with wherever their company matters too: "First Last (Company)"
      * when they have both, just the company for a company-only contact, otherwise getDisplayName().
      */
+    /**
+     * First name plus the first letter of the surname, e.g. "James.B" — compact enough for task
+     * cards. Falls back to whichever part exists, then the display name.
+     */
+    public function getShortName(): string
+    {
+        $first = trim($this->firstName ?? '');
+        $last  = trim($this->lastName ?? '');
+        if ($first !== '' && $last !== '') {
+            return $first . '.' . mb_strtoupper(mb_substr($last, 0, 1));
+        }
+        return $first !== '' ? $first : ($last !== '' ? $last : $this->getDisplayName());
+    }
+
     public function getDisplayNameWithCompany(): string
     {
         if (!$this->company) {

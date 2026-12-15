@@ -87,6 +87,24 @@
 
     .admin-main { flex: 1; min-width: 0; }
 
+    /* Collapsed menu (desktop): a narrow rail of icons, names on hover. Toggled from the top bar and
+       remembered per browser — the class is set on <html> in <head> so the page doesn't jump on load. */
+    .admin-nav-toggle {
+      margin-right: auto; background: none; border: 1px solid var(--border); border-radius: 6px;
+      padding: 0.25rem 0.5rem; color: var(--muted); cursor: pointer; font-size: 1rem; line-height: 1;
+    }
+    .admin-nav-toggle:hover { color: var(--black); border-color: #9ca3af; }
+    @media (min-width: 861px) {
+      html.admin-nav-collapsed { --sidebar-w: 56px; }
+      html.admin-nav-collapsed .admin-sidebar__brand { padding: 1.1rem 0; text-align: center; font-size: 0; }
+      html.admin-nav-collapsed .admin-sidebar__brand > span:first-child { font-size: 0.9rem; }
+      html.admin-nav-collapsed .admin-sidebar__brand .admin-nav__badge { display: none; }
+      html.admin-nav-collapsed .admin-nav__link { font-size: 0; justify-content: center; padding: 0.7rem 0; position: relative; }
+      html.admin-nav-collapsed .admin-nav__link .bi { font-size: 1.05rem; }
+      html.admin-nav-collapsed .admin-nav__link .admin-nav__badge { position: absolute; top: 0.3rem; right: 0.35rem; padding: 0.05rem 0.25rem; }
+    }
+    @media (max-width: 860px) { .admin-nav-toggle { display: none; } }
+
     .admin-topbar {
       display: flex; align-items: center; justify-content: flex-end;
       gap: 0.75rem; padding: 0.85rem 1.5rem;
@@ -412,6 +430,9 @@
     .duplicate-warning__link { color: #854d0e; font-weight: 600; text-decoration: underline; }
     .duplicate-warning__link:hover { color: #713f12; }
   </style>
+<script>
+  try { if (localStorage.getItem('adminNavCollapsed') === '1') document.documentElement.classList.add('admin-nav-collapsed'); } catch (e) {}
+</script>
 </head>
 <body>
 
@@ -419,7 +440,7 @@
 {% set currentSection = app.request.attributes.get('section') %}
 
 <div class="admin-shell">
-  <aside class="admin-sidebar">
+  <aside class="admin-sidebar" id="admin-sidebar">
     <a href="{{ path('app_admin_users') }}" class="admin-sidebar__brand">
       <span>Y Wal</span> Admin
       {% if app.environment == 'dev' %}<span class="admin-nav__badge">Dev</span>{% endif %}
@@ -442,6 +463,12 @@
         <a href="{{ path('app_admin_actions') }}"
            class="admin-nav__link{{ currentRoute starts with 'app_admin_action' ? ' is-active' : '' }}">
           <i class="bi bi-pin-angle-fill"></i> Actions
+        </a>
+      </li>
+      <li>
+        <a href="{{ path('app_admin_plan') }}"
+           class="admin-nav__link{{ currentRoute starts with 'app_admin_plan' ? ' is-active' : '' }}">
+          <i class="bi bi-kanban"></i> Plan
         </a>
       </li>
       <li>
@@ -477,7 +504,7 @@
       <li>
         <a href="{{ path('app_admin_payments') }}"
            class="admin-nav__link{{ currentRoute starts with 'app_admin_payment' ? ' is-active' : '' }}">
-          <i class="bi bi-credit-card"></i> Payments
+          <i class="bi bi-currency-pound"></i> Receipts
         </a>
       </li>
       <li>
@@ -515,6 +542,8 @@
 
   <div class="admin-main">
     <div class="admin-topbar">
+      <button type="button" class="admin-nav-toggle" id="admin-nav-toggle" aria-controls="admin-sidebar"
+              aria-expanded="true" title="Collapse menu"><i class="bi bi-layout-sidebar"></i></button>
       {% if app.user %}
         <span class="admin-topbar__user">{{ app.user.firstName ?? app.user.email }}</span>
       {% endif %}
@@ -566,6 +595,10 @@
         <a href="{{ path('app_admin_settings_tags') }}"
            class="admin-subnav__link{{ currentRoute starts with 'app_admin_settings_tag' ? ' is-active' : '' }}">
           <i class="bi bi-bookmark"></i> Tags
+        </a>
+        <a href="{{ path('app_admin_settings_plans') }}"
+           class="admin-subnav__link{{ currentRoute starts with 'app_admin_settings_plan' ? ' is-active' : '' }}">
+          <i class="bi bi-kanban"></i> Plans
         </a>
         <a href="{{ path('app_admin_settings_access_log') }}"
            class="admin-subnav__link{{ currentRoute starts with 'app_admin_settings_access_log' ? ' is-active' : '' }}">
@@ -630,5 +663,33 @@
 </script>
 
 {% block scripts %}{% endblock %}
+<script>
+  (function () {
+    const toggle = document.getElementById('admin-nav-toggle');
+    const root = document.documentElement;
+    const links = document.querySelectorAll('.admin-nav__link');
+    // Collapsed links show only their icon, so give each its name as a tooltip.
+    links.forEach(function (link) {
+      if (!link.title) link.dataset.navName = link.textContent.replace(/\s+/g, ' ').trim();
+    });
+    function apply(collapsed) {
+      root.classList.toggle('admin-nav-collapsed', collapsed);
+      toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      toggle.title = collapsed ? 'Expand menu' : 'Collapse menu';
+      toggle.setAttribute('aria-label', toggle.title);
+      links.forEach(function (link) {
+        if (link.dataset.navName) { if (collapsed) link.title = link.dataset.navName; else link.removeAttribute('title'); }
+      });
+    }
+    apply(root.classList.contains('admin-nav-collapsed'));
+    toggle.addEventListener('click', function () {
+      const collapsed = !root.classList.contains('admin-nav-collapsed');
+      apply(collapsed);
+      try { localStorage.setItem('adminNavCollapsed', collapsed ? '1' : '0'); } catch (e) {}
+      // Let pages that lay out from the window width (e.g. the Gantt's arrows) redraw.
+      window.dispatchEvent(new Event('resize'));
+    });
+  })();
+</script>
 </body>
 </html>

@@ -1,0 +1,68 @@
+{% extends 'admin/base.html.twig' %}
+{% set isNew = milestone is null %}
+{% block title %}{{ isNew ? 'New milestone' : 'Edit ' ~ milestone.title }} — {{ board.name }}{% endblock %}
+
+{# New/edit milestone, i.e. a column on the plan (AdminPlanController::milestoneNew/milestoneEdit). #}
+
+{% set r = app.request.request %}
+{% set f = app.request.isMethod('POST') ? {
+  title: r.get('title'), description: r.get('description'),
+  startDate: r.get('startDate'), endDate: r.get('endDate'), color: r.get('color'),
+} : (isNew ? {title: '', description: '', endDate: '', color: '#2a9d8f'} : {
+  title: milestone.title,
+  description: milestone.description,
+  endDate: milestone.endDate ? milestone.endDate|date('Y-m-d') : '',
+  color: milestone.color ?: '#2a9d8f',
+}) %}
+
+{% block content %}
+<div class="page-header">
+  <h1>
+    <a href="{{ path('app_admin_plan_board', {id: board.id}) }}" class="page-header__crumb">{{ board.name }}</a> &raquo;
+    {{ isNew ? 'New milestone' : 'Edit milestone' }}
+  </h1>
+  <a href="{{ path('app_admin_plan_board', {id: board.id}) }}" class="btn btn--ghost btn--sm">← Back to plan</a>
+</div>
+
+{% if error %}<div class="flash flash--error">{{ error }}</div>{% endif %}
+
+<form method="post" action="{{ isNew ? path('app_admin_plan_milestone_new', {id: board.id}) : path('app_admin_plan_milestone_edit', {id: milestone.id}) }}" novalidate>
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token(isNew ? 'plan_milestone_new_' ~ board.id : 'plan_milestone_edit_' ~ milestone.id) }}">
+
+  <div class="card">
+    <div class="form-group">
+      <label for="title">Title</label>
+      <input type="text" id="title" name="title" class="form-control" maxlength="160" value="{{ f.title }}"
+             placeholder="e.g. Phase B: Staffed bouldering for everyone" required autocomplete="off"{{ isNew ? ' autofocus' : '' }}>
+    </div>
+    <div class="form-group">
+      <label for="description">Description</label>
+      <textarea id="description" name="description" class="form-control" rows="3">{{ f.description }}</textarea>
+    </div>
+    <div class="detail-grid">
+      <div class="form-group">
+        <label for="endDate">Deadline</label>
+        <input type="date" id="endDate" name="endDate" class="form-control" value="{{ f.endDate }}">
+        <p style="font-size:0.75rem;color:var(--muted);margin:0.3rem 0 0;">When this phase should be finished. Tasks due after it are flagged as running past the phase.</p>
+      </div>
+      <div class="form-group">
+        <label for="color">Colour</label>
+        <input type="color" id="color" name="color" value="{{ f.color }}" style="width:4rem;height:2.25rem;padding:0.15rem;border:1px solid var(--border);border-radius:6px;background:#fff;">
+      </div>
+    </div>
+  </div>
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn--teal">{{ isNew ? 'Add milestone' : 'Save milestone' }}</button>
+    <a href="{{ path('app_admin_plan_board', {id: board.id}) }}" class="btn btn--ghost">Cancel</a>
+  </div>
+</form>
+
+{% if not isNew %}
+  <form method="post" action="{{ path('app_admin_plan_milestone_delete', {id: milestone.id}) }}" style="margin-top:2rem;"
+        onsubmit="return confirm('Delete this milestone? Its tasks are kept and move to Unscheduled.');">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token('plan_milestone_delete_' ~ milestone.id) }}">
+    <button type="submit" class="btn btn--ghost btn--sm" style="color:var(--red);border-color:var(--red);"><i class="bi bi-trash"></i> Delete milestone</button>
+  </form>
+{% endif %}
+{% endblock %}

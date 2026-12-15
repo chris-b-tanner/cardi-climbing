@@ -1,0 +1,117 @@
+{#
+  Two-click status change: a status pill (the button() macro) opens a small menu of To do /
+  In progress / Done; picking one posts to AdminPlanController::taskStatus in the background and
+  reloads the page at that task. Import for the macro, and include once per page for the menu.
+#}
+{% macro button(task) %}
+  <button type="button" class="plan-status plan-status--{{ task.status }}" data-status-menu
+          data-url="{{ path('app_admin_plan_task_status', {id: task.id}) }}"
+          data-token="{{ csrf_token('plan_task_status_' ~ task.id) }}"
+          data-current="{{ task.status }}" aria-haspopup="menu" aria-expanded="false" title="Change status">
+    {{ task.statusLabel }} <i class="bi bi-chevron-down" aria-hidden="true"></i>
+  </button>
+{% endmacro %}
+
+<style>
+  .plan-status {
+    display: inline-flex; align-items: center; gap: 0.25rem; font: inherit; font-size: 0.72rem; font-weight: 600;
+    padding: 0.1rem 0.45rem; border-radius: 999px; border: 1px solid transparent; cursor: pointer; line-height: 1.4;
+  }
+  .plan-status .bi { font-size: 0.6rem; }
+  .plan-status--todo { background: #f1f5f9; color: #334155; border-color: #e2e8f0; }
+  .plan-status--in_progress { background: #dbeafe; color: #1d4ed8; border-color: #bfdbfe; }
+  .plan-status--done { background: #ccfbf1; color: #0f766e; border-color: #99f6e4; }
+  .plan-status:hover { filter: brightness(0.97); border-color: #94a3b8; }
+  .plan-status-menu {
+    position: absolute; z-index: 60; min-width: 150px; padding: 0.3rem;
+    background: #fff; border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+  }
+  .plan-status-menu button {
+    display: flex; width: 100%; align-items: center; gap: 0.5rem; padding: 0.4rem 0.55rem; border: 0; background: none;
+    font: inherit; font-size: 0.82rem; text-align: left; border-radius: 5px; cursor: pointer; color: var(--black);
+  }
+  .plan-status-menu button:hover, .plan-status-menu button:focus { background: var(--bg); outline: none; }
+  .plan-status-menu button[aria-checked="true"] { font-weight: 600; }
+  .plan-status-menu .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+</style>
+
+<script>
+  (function () {
+      // Saves in the background, then reloads (at #task-N) so blocked/overdue flags elsewhere update too.
+    const statuses = [
+      {value: 'todo', label: 'To do', color: '#94a3b8'},
+      {value: 'in_progress', label: 'In progress', color: '#2563eb'},
+      {value: 'done', label: 'Done', color: '#0d9488'},
+    ];
+    let menu = null, menuFor = null;
+
+    function closeMenu(refocus) {
+      if (!menu) return;
+      menu.remove(); menu = null;
+      if (menuFor) { menuFor.setAttribute('aria-expanded', 'false'); if (refocus) menuFor.focus(); }
+      menuFor = null;
+    }
+
+    function openMenu(button) {
+      closeMenu();
+      menuFor = button;
+      button.setAttribute('aria-expanded', 'true');
+      menu = document.createElement('div');
+      menu.className = 'plan-status-menu';
+      menu.setAttribute('role', 'menu');
+      statuses.forEach(function (s) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.setAttribute('role', 'menuitemradio');
+        item.setAttribute('aria-checked', s.value === button.dataset.current ? 'true' : 'false');
+        item.innerHTML = '<span class="dot" style="background:' + s.color + '"></span>';
+        item.append(s.label);
+        if (s.value === button.dataset.current) item.insertAdjacentHTML('beforeend', '<i class="bi bi-check2" style="margin-left:auto;"></i>');
+        item.addEventListener('click', function () { choose(button, s.value); });
+        menu.append(item);
+      });
+      document.body.append(menu);
+      const r = button.getBoundingClientRect();
+      menu.style.left = Math.min(r.left + window.scrollX, window.scrollX + document.documentElement.clientWidth - menu.offsetWidth - 8) + 'px';
+      menu.style.top = (r.bottom + window.scrollY + 4) + 'px';
+      (menu.querySelector('[aria-checked="true"]') || menu.querySelector('button')).focus();
+    }
+
+    function choose(button, status) {
+      if (status === button.dataset.current) { closeMenu(true); return; }
+      const body = new FormData();
+      body.append('_csrf_token', button.dataset.token);
+      body.append('status', status);
+      menu.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+      fetch(button.dataset.url, {method: 'POST', body: body, headers: {'X-Requested-With': 'XMLHttpRequest'}})
+        .then(function (r) { if (!r.ok) throw r; return r.json(); })
+        .then(function () {
+          const item = button.closest('[id^="task-"]');
+          if (item) location.hash = item.id;
+          location.reload();
+        })
+        .catch(function () { closeMenu(true); alert('Couldn\'t change the status — please try again.'); });
+    }
+
+    document.addEventListener('click', function (e) {
+      const button = e.target.closest('[data-status-menu]');
+      if (button) {
+        e.preventDefault();
+        if (menuFor === button) closeMenu(true); else openMenu(button);
+        return;
+      }
+      if (menu && !e.target.closest('.plan-status-menu')) closeMenu();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (!menu) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(true); return; }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const items = Array.from(menu.querySelectorAll('button'));
+        const i = items.indexOf(document.activeElement);
+        items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+      }
+    }, true);
+    window.addEventListener('resize', function () { closeMenu(); });
+  })();
+</script>

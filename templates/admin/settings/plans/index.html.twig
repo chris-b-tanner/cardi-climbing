@@ -1,0 +1,48 @@
+{% extends 'admin/base.html.twig' %}
+{% block title %}Plans — Settings{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>Plans</h1>
+  <a href="{{ path('app_admin_settings_plan_new') }}" class="btn btn--teal btn--sm">+ New plan</a>
+</div>
+
+{% if boards is empty %}
+  <div class="empty">
+    <strong>No plans yet</strong>
+    Create one to start planning work by milestone and stream.
+  </div>
+{% else %}
+  <div class="table-scroll">
+    <table class="admin-table">
+      <thead>
+        <tr>
+          <th>Plan</th>
+          <th>Milestones</th>
+          <th>Streams</th>
+          <th>Tags</th>
+          <th>Tasks</th>
+          <th>Created</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for board in boards %}
+          <tr>
+            <td>
+              <a href="{{ path('app_admin_settings_plan_edit', {id: board.id}) }}" class="admin-table__link">{{ board.name }}</a>
+              {% if board.description %}<br><small class="admin-table__muted">{{ board.description|length > 90 ? board.description|slice(0, 90) ~ '…' : board.description }}</small>{% endif %}
+            </td>
+            <td class="admin-table__muted">{{ board.milestones|length }}</td>
+            <td class="admin-table__muted">{{ board.streams|length }}</td>
+            <td class="admin-table__muted">{{ board.tags|length }}</td>
+            <td class="admin-table__muted">{{ taskCounts[board.id] ?? 0 }}</td>
+            <td class="admin-table__muted">{{ board.createdAt|date('d M Y') }}</td>
+            <td><a href="{{ path('app_admin_plan_board', {id: board.id}) }}" class="admin-table__link">Open plan</a></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endif %}
+{% endblock %}

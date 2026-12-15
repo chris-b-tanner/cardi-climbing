@@ -1,0 +1,54 @@
+{# Styles and initTaskForm() for _task_form.html.twig — included once by whichever page shows the form. #}
+<style>
+  .dep-picker { border: 1px solid var(--border); border-radius: var(--radius); background: #fff; }
+  .dep-picker__search { border: 0; border-bottom: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0; }
+  .dep-picker__list { max-height: 280px; overflow-y: auto; padding: 0.4rem 0.6rem; }
+  .dep-picker__group { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0.6rem 0 0.2rem; }
+  .dep-picker__group:first-child { margin-top: 0.2rem; }
+  .dep-picker label { display: flex; gap: 0.5rem; align-items: baseline; font-size: 0.85rem; font-weight: 400; padding: 0.15rem 0; margin: 0; text-transform: none; letter-spacing: 0; color: var(--black); cursor: pointer; }
+  .dep-picker label small { color: var(--muted); margin-left: auto; white-space: nowrap; padding-left: 0.5rem; }
+  .dep-picker label.is-done span { text-decoration: line-through; color: var(--muted); }
+  /* The rows' display: flex would otherwise beat the hidden attribute the filter sets. */
+  .dep-picker label[hidden], .dep-picker__group[hidden] { display: none; }
+  .dep-picker__none { font-size: 0.85rem; color: var(--muted); padding: 0.4rem 0; margin: 0; }
+  .dep-picker__chosen { font-size: 0.75rem; color: var(--muted); padding: 0.4rem 0.6rem; border-top: 1px solid var(--border); }
+
+  .people-picker { border: 0; padding: 0; margin: 0; }
+  .people-picker legend { font-size: 0.8rem; font-weight: 600; margin-bottom: 0.2rem; padding: 0; }
+  .people-picker__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0.2rem 1rem; }
+  .people-picker__item { display: flex !important; gap: 0.45rem; align-items: center; font-size: 0.85rem !important; font-weight: 400 !important; text-transform: none !important; letter-spacing: 0 !important; color: var(--black) !important; cursor: pointer; margin: 0 !important; padding: 0.15rem 0; }
+  .form-hint { font-size: 0.75rem; color: var(--muted); margin: 0.3rem 0 0; }
+</style>
+<script>
+  // Wires up a task form inside root: the dependency filter and its count. Called on page load
+  // for the full page, and each time the board's modal loads a form.
+  window.initTaskForm = window.initTaskForm || function (root) {
+    const filter = root.querySelector('[data-dep-filter]');
+    const list = root.querySelector('[data-dep-list]');
+    const chosen = root.querySelector('[data-dep-chosen]');
+    const none = root.querySelector('[data-dep-none]');
+    function updateChosen() {
+      const n = list.querySelectorAll('input:checked').length;
+      chosen.textContent = n ? n + (n === 1 ? ' task' : ' tasks') + ' selected' : 'None selected';
+    }
+    if (filter && list) {
+      filter.addEventListener('input', function () {
+        const q = filter.value.trim().toLowerCase();
+        list.querySelectorAll('label').forEach(function (label) {
+          label.hidden = q !== '' && !label.dataset.title.includes(q);
+        });
+        list.querySelectorAll('.dep-picker__group').forEach(function (group) {
+          let el = group.nextElementSibling, any = false;
+          while (el && el.tagName === 'LABEL') { if (!el.hidden) any = true; el = el.nextElementSibling; }
+          group.hidden = !any;
+        });
+        if (none) none.hidden = list.querySelector('label:not([hidden])') !== null;
+      });
+      // Enter in the filter box shouldn't submit the form.
+      filter.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+      list.addEventListener('change', updateChosen);
+      updateChosen();
+    }
+
+  };
+</script>

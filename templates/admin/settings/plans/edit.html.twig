@@ -1,0 +1,124 @@
+{% extends 'admin/base.html.twig' %}
+{% block title %}{{ board.name }} — Plans — Settings{% endblock %}
+
+{#
+  Edit a plan's name and description, and its streams (the board's rows) and tags. Rows post as
+  streams[n][id|name|color|remove] in the order shown; a row with no id and a name is added.
+#}
+
+{% macro rows(kind, items, placeholder) %}
+  <div class="plan-rows" data-rows="{{ kind }}">
+    {% for item in items %}
+      <div class="plan-row">
+        <span class="plan-row__move">
+          <button type="button" data-move="up" aria-label="Move {{ item.name }} up"><i class="bi bi-chevron-up"></i></button>
+          <button type="button" data-move="down" aria-label="Move {{ item.name }} down"><i class="bi bi-chevron-down"></i></button>
+        </span>
+        <input type="hidden" name="{{ kind }}[{{ loop.index0 }}][id]" value="{{ item.id }}">
+        <input type="color" name="{{ kind }}[{{ loop.index0 }}][color]" value="{{ item.color ?: '#64748b' }}" aria-label="Colour">
+        <input type="text" name="{{ kind }}[{{ loop.index0 }}][name]" class="form-control" maxlength="60" value="{{ item.name }}" aria-label="Name">
+        <label class="plan-row__remove"><input type="checkbox" name="{{ kind }}[{{ loop.index0 }}][remove]" value="1"> Remove</label>
+      </div>
+    {% endfor %}
+    <template>
+      <div class="plan-row">
+        <span class="plan-row__move">
+          <button type="button" data-move="up" aria-label="Move up"><i class="bi bi-chevron-up"></i></button>
+          <button type="button" data-move="down" aria-label="Move down"><i class="bi bi-chevron-down"></i></button>
+        </span>
+        <input type="color" name="{{ kind }}[__n__][color]" value="#64748b" aria-label="Colour">
+        <input type="text" name="{{ kind }}[__n__][name]" class="form-control" maxlength="60" placeholder="{{ placeholder }}" aria-label="Name">
+        <span class="plan-row__remove"></span>
+      </div>
+    </template>
+  </div>
+  <button type="button" class="btn btn--ghost btn--sm" data-add-row="{{ kind }}" style="margin-top:0.5rem;">+ Add</button>
+{% endmacro %}
+
+{% block content %}
+<style>
+  .plan-rows { display: flex; flex-direction: column; gap: 0.4rem; }
+  .plan-row { display: flex; gap: 0.5rem; align-items: center; }
+  .plan-row .form-control { flex: 1; max-width: 360px; }
+  .plan-row input[type="color"] { width: 2.4rem; height: 2.1rem; padding: 0.1rem; border: 1px solid var(--border); border-radius: 6px; background: #fff; flex-shrink: 0; }
+  .plan-row__move { display: inline-flex; flex-direction: column; }
+  .plan-row__move button { background: none; border: 0; padding: 0 0.2rem; line-height: 1; color: var(--muted); cursor: pointer; font-size: 0.75rem; }
+  .plan-row__move button:hover { color: var(--black); }
+  .plan-row__remove { font-size: 0.8rem; color: var(--muted); display: inline-flex; gap: 0.3rem; align-items: center; min-width: 5.5rem; text-transform: none !important; letter-spacing: 0 !important; font-weight: 400 !important; margin: 0 !important; }
+  .plan-row:has(.plan-row__remove input:checked) .form-control { text-decoration: line-through; opacity: 0.55; }
+  .plan-settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; align-items: start; }
+  @media (max-width: 900px) { .plan-settings-grid { grid-template-columns: 1fr; } }
+  .plan-settings-grid h2 { font-size: 1rem; margin: 0 0 0.25rem; }
+  .plan-settings-grid .hint { font-size: 0.75rem; color: var(--muted); margin: 0 0 0.75rem; }
+</style>
+
+{% set r = app.request.request %}
+{% set posted = app.request.isMethod('POST') %}
+
+<div class="page-header">
+  <h1><a href="{{ path('app_admin_settings_plans') }}" class="page-header__crumb">Plans</a> &raquo; {{ board.name }}</h1>
+  <a href="{{ path('app_admin_plan_board', {id: board.id}) }}" class="btn btn--ghost btn--sm">Open plan →</a>
+</div>
+
+{% if error %}<div class="flash flash--error">{{ error }}</div>{% endif %}
+
+<form method="post" action="{{ path('app_admin_settings_plan_edit', {id: board.id}) }}" novalidate>
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token('admin_plan_edit_' ~ board.id) }}">
+
+  <div class="card">
+    <div class="form-group">
+      <label for="name">Name</label>
+      <input type="text" id="name" name="name" class="form-control" maxlength="120" value="{{ posted ? r.get('name') : board.name }}" required autocomplete="off">
+    </div>
+    <div class="form-group" style="margin-bottom:0;">
+      <label for="description">Description</label>
+      <textarea id="description" name="description" class="form-control" rows="2">{{ posted ? r.get('description') : board.description }}</textarea>
+    </div>
+  </div>
+
+  <div class="plan-settings-grid">
+    <div class="card">
+      <h2>Streams</h2>
+      <p class="hint">The board's rows, top to bottom, e.g. Funding, People. Removing one keeps its tasks; they move to "No stream".</p>
+      {{ _self.rows('streams', board.streams, 'e.g. Premises & Build') }}
+    </div>
+    <div class="card">
+      <h2>Tags</h2>
+      <p class="hint">Who a task falls to, e.g. Director, Volunteer. Removing one just untags its tasks.</p>
+      {{ _self.rows('tags', board.tags, 'e.g. Specialist') }}
+    </div>
+  </div>
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn--teal">Save plan</button>
+    <a href="{{ path('app_admin_settings_plans') }}" class="btn btn--ghost">Cancel</a>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    let counter = 1000;   // index for new rows, clear of the existing ones
+
+    // Rows post in the order they appear, so moving a row reorders the list.
+    document.addEventListener('click', function (e) {
+      const move = e.target.closest('[data-move]');
+      if (move) {
+        const row = move.closest('.plan-row');
+        if (move.dataset.move === 'up' && row.previousElementSibling) row.parentNode.insertBefore(row, row.previousElementSibling);
+        if (move.dataset.move === 'down' && row.nextElementSibling && row.nextElementSibling.tagName !== 'TEMPLATE') row.parentNode.insertBefore(row.nextElementSibling, row);
+        return;
+      }
+      const add = e.target.closest('[data-add-row]');
+      if (add) {
+        const list = document.querySelector('[data-rows="' + add.dataset.addRow + '"]');
+        const template = list.querySelector('template');
+        const html = template.innerHTML.replaceAll('__n__', String(counter++));
+        template.insertAdjacentHTML('beforebegin', html);
+        list.querySelector('template').previousElementSibling.querySelector('input[type="text"]').focus();
+      }
+    });
+  })();
+</script>
+{% endblock %}

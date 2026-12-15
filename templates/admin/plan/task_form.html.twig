@@ -1,0 +1,22 @@
+{% extends 'admin/base.html.twig' %}
+{% set isNew = task.id is null %}
+{% block title %}{{ isNew ? 'New task' : 'Edit ' ~ task.title }} — {{ board.name }}{% endblock %}
+
+{# Full-page task form — the board opens the same form in a modal; this is for direct links. #}
+
+{% block content %}
+<div class="page-header">
+  <h1>
+    <a href="{{ path('app_admin_plan_board', {id: board.id}) }}" class="page-header__crumb">{{ board.name }}</a> &raquo;
+    {{ isNew ? 'New task' : 'Edit task' }}
+  </h1>
+  <a href="{{ path('app_admin_plan_board', {id: board.id}) }}{{ isNew ? '' : '#task-' ~ task.id }}" class="btn btn--ghost btn--sm">← Back to plan</a>
+</div>
+
+{{ include('admin/plan/_task_form.html.twig') }}
+{{ include('admin/plan/_task_form_assets.html.twig') }}
+{% endblock %}
+
+{% block scripts %}
+<script>initTaskForm(document);</script>
+{% endblock %}

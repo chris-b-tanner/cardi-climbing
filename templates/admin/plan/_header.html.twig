@@ -1,0 +1,107 @@
+{#
+  Top of a plan view: title, the Board / Gantt / My tasks switch (Board and Gantt keep the filters),
+  and, on Board and Gantt, the add buttons and filters. Expects board and view; Board and Gantt
+  also pass assignees, involvedPeople, currentTag, currentAssignee, currentInvolves, currentStatus,
+  currentSearch and hideDone. The search submits on Enter, or on its own after a pause in typing.
+#}
+<style>
+  .plan-filters { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-bottom: 1rem; font-size: 0.85rem; }
+  .plan-filters select { font: inherit; padding: 0.35rem 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+  .plan-filters label { display: inline-flex; gap: 0.35rem; align-items: center; color: var(--muted); }
+  .plan-search { position: relative; display: inline-flex; align-items: center; }
+  .plan-search .bi { position: absolute; left: 0.55rem; color: var(--muted); font-size: 0.8rem; pointer-events: none; }
+  .plan-search input { font: inherit; padding: 0.35rem 0.5rem 0.35rem 1.8rem; border: 1px solid var(--border); border-radius: 6px; background: #fff; width: 15rem; max-width: 60vw; }
+  .plan-head { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+  .plan-switch {
+    font: inherit; font-size: 1.1rem; font-weight: 600; color: var(--black);
+    padding: 0.2rem 1.8rem 0.2rem 0.5rem; border: 1px solid var(--border); border-radius: 6px; background-color: #fff;
+    max-width: min(420px, 70vw); cursor: pointer;
+  }
+  .plan-views .pos-tab { text-decoration: none; display: inline-flex; gap: 0.35rem; align-items: center; }
+</style>
+
+<div class="page-header">
+  <div class="plan-head">
+    <h1>
+      <a href="{{ path('app_admin_plan') }}" class="page-header__crumb">Plan</a> &raquo;
+      {% if view != 'mine' and (allBoards ?? [])|length > 1 %}
+        {# Switch plan, staying on this view. Filters are per plan, so they're dropped. #}
+        <select class="plan-switch" aria-label="Switch plan" onchange="location.href = this.value">
+          {% for b in allBoards %}
+            <option value="{{ path(view == 'gantt' ? 'app_admin_plan_gantt' : 'app_admin_plan_board', {id: b.id}) }}"{{ b.id == board.id ? ' selected' : '' }}>{{ b.name }}</option>
+          {% endfor %}
+        </select>
+      {% else %}
+        {{ view == 'mine' ? 'My tasks' : board.name }}
+      {% endif %}
+    </h1>
+    {% set keep = app.request.query.all|filter((v, k) => k in ['q', 'tag', 'assignee', 'involves', 'status', 'hideDone']) %}
+    <div class="pos-tabs plan-views" style="margin:0;">
+      <a href="{{ path('app_admin_plan_board', {id: board.id}|merge(view == 'mine' ? {} : keep)) }}" class="pos-tab{{ view == 'board' ? ' is-active' : '' }}"><i class="bi bi-kanban"></i> Board</a>
+      <a href="{{ path('app_admin_plan_gantt', {id: board.id}|merge(view == 'mine' ? {} : keep)) }}" class="pos-tab{{ view == 'gantt' ? ' is-active' : '' }}"><i class="bi bi-bar-chart-steps"></i> Gantt</a>
+      <a href="{{ path('app_admin_plan_mine') }}" class="pos-tab{{ view == 'mine' ? ' is-active' : '' }}"><i class="bi bi-person-check"></i> My tasks</a>
+    </div>
+  </div>
+  {% if view != 'mine' %}
+  <div class="btn-row">
+    <a href="{{ path('app_admin_plan_milestone_new', {id: board.id}) }}" class="btn btn--ghost btn--sm">+ Milestone</a>
+    <a href="{{ path('app_admin_plan_task_new', {id: board.id}) }}" class="btn btn--teal btn--sm" data-task-modal="New task">+ Task</a>
+  </div>
+  {% endif %}
+</div>
+
+{% if view != 'mine' %}
+
+<form class="plan-filters" method="get">
+  <span class="plan-search">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    <input type="search" name="q" value="{{ currentSearch }}" placeholder="Search tasks…" aria-label="Search task titles and descriptions" autocomplete="off">
+  </span>
+  <label>Tag
+    <select name="tag" onchange="this.form.submit()">
+      <option value="">All</option>
+      {% for tag in board.tags %}<option value="{{ tag.id }}"{{ currentTag == tag.id ? ' selected' : '' }}>{{ tag.name }}</option>{% endfor %}
+    </select>
+  </label>
+  {% if assignees is not empty %}
+    <label>Assigned to
+      <select name="assignee" onchange="this.form.submit()">
+        <option value="">Anyone</option>
+        {% for a in assignees %}<option value="{{ a.id }}"{{ currentAssignee == a.id ? ' selected' : '' }}>{{ a.displayName ?: a.email }}</option>{% endfor %}
+      </select>
+    </label>
+  {% endif %}
+  <label>Status
+    <select name="status" onchange="this.form.submit()">
+      <option value="">All</option>
+      {% for value, label in constant('App\\Entity\\Task::STATUSES') %}<option value="{{ value }}"{{ currentStatus == value ? ' selected' : '' }}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  {% if involvedPeople is not empty %}
+    <label>Involving
+      <select name="involves" onchange="this.form.submit()">
+        <option value="">Anyone</option>
+        {% for p in involvedPeople %}<option value="{{ p.id }}"{{ currentInvolves == p.id ? ' selected' : '' }}>{{ p.displayName ?: p.email }}</option>{% endfor %}
+      </select>
+    </label>
+  {% endif %}
+  {# Unticked sends 0 (the hidden field), ticked sends 1 (the checkbox comes later, so wins); absent means hide. #}
+  <input type="hidden" name="hideDone" value="0">
+  <label><input type="checkbox" name="hideDone" value="1"{{ hideDone ? ' checked' : '' }} onchange="this.form.submit()"> Hide done</label>
+</form>
+{% endif %}
+
+<script>
+  // The plan views' search boxes (here and on My tasks, further down the page) submit their form
+  // after a pause in typing — wired once the page has loaded, so both are there.
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.plan-search input').forEach(function (input) {
+      let timer;
+      const submit = function () { if (input.value !== input.defaultValue) input.form.submit(); };
+      input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(submit, 600); });
+      input.addEventListener('search', submit);   // Enter, or the clear (×) button
+      // Back in the box after a search reload, with the cursor at the end.
+      if (input.value) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+    });
+  });
+</script>

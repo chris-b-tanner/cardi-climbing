@@ -1,0 +1,253 @@
+{% extends 'admin/base.html.twig' %}
+{% block title %}{{ board.name }} — Gantt — Plan{% endblock %}
+
+{#
+  Timeline view of a plan (AdminPlanController::gantt). Rows are tasks grouped by stream; bars run
+  from start to deadline, positioned in days from the first month shown (--day is the width of one
+  day, changed by the zoom buttons). Each milestone's end date is a marker line. Dependency arrows
+  are drawn by the script below from where the bars actually sit. Clicking a task opens its form.
+#}
+
+{% block content %}
+{{ include('admin/plan/_header.html.twig', {view: 'gantt'}) }}
+
+<style>
+  .gantt-tools { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin: -0.25rem 0 0.75rem; font-size: 0.85rem; color: var(--muted); }
+  .gantt-tools .pos-tabs { margin: 0; }
+  .gantt-tools label { display: inline-flex; gap: 0.35rem; align-items: center; }
+  .gantt-legend { display: inline-flex; gap: 0.9rem; flex-wrap: wrap; font-size: 0.75rem; }
+  .gantt-legend span { display: inline-flex; gap: 0.3rem; align-items: center; }
+  .gantt-legend i.sw { display: inline-block; width: 18px; height: 9px; border-radius: 3px; background: #94a3b8; }
+  .gantt-legend i.sw--est { background: repeating-linear-gradient(135deg, #94a3b8 0 4px, #cbd5e1 4px 8px); }
+  .gantt-legend i.sw--done { opacity: 0.35; }
+  .gantt-legend i.sw--late { box-shadow: 0 0 0 2px var(--red) inset; background: #fff; }
+
+  .gantt-scroll {
+    --label-w: 300px; --row-h: 30px;
+    overflow: auto; max-height: calc(100vh - 230px); min-height: 320px;
+    border: 1px solid var(--border); border-radius: var(--radius); background: #fff;
+  }
+  .gantt { position: relative; width: calc(var(--label-w) + var(--day) * var(--days)); }
+
+  /* Header: months, then the phases. Sticky to the top of the scroll area. */
+  .gantt__head { position: sticky; top: 0; z-index: 6; display: flex; background: #fff; border-bottom: 1px solid var(--border); }
+  .gantt__corner { position: sticky; left: 0; z-index: 7; flex: 0 0 var(--label-w); background: #fff; border-right: 1px solid var(--border); padding: 0.5rem 0.75rem; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); display: flex; align-items: flex-end; }
+  .gantt__scale { position: relative; flex: 0 0 calc(var(--day) * var(--days)); height: 52px; }
+  .gantt__month { position: absolute; top: 0; height: 22px; border-left: 1px solid var(--border); padding: 0.25rem 0.4rem; font-size: 0.72rem; font-weight: 600; color: var(--black); white-space: nowrap; overflow: hidden; }
+  .gantt__phase { position: absolute; top: 26px; height: 22px; border-radius: 4px; padding: 0.2rem 0.4rem; font-size: 0.68rem; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Body rows */
+  .gantt__body { position: relative; }
+  .gantt__group, .gantt__row { display: flex; height: var(--row-h); }
+  .gantt__group { height: 28px; background: var(--bg); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .gantt__group .gantt__label { font-weight: 700; font-size: 0.78rem; color: var(--black); background: var(--bg); border-left: 4px solid var(--lane, var(--border)); }
+  .gantt__label {
+    position: sticky; left: 0; z-index: 4; flex: 0 0 var(--label-w); box-sizing: border-box;
+    display: flex; align-items: center; gap: 0.4rem; padding: 0 0.6rem 0 0.75rem;
+    background: #fff; border-right: 1px solid var(--border); font-size: 0.78rem; min-width: 0;
+  }
+  .gantt__row:hover .gantt__label, .gantt__row:hover .gantt__track { background: #f8fafc; }
+  .gantt__row.is-flash .gantt__label, .gantt__row.is-flash .gantt__track { animation: gantt-flash 1.6s ease-out; }
+  @keyframes gantt-flash { from { background: #ccfbf1; } to { background: transparent; } }
+  .gantt__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--black); text-decoration: none; }
+  .gantt__title:hover { color: var(--teal-dk); text-decoration: underline; }
+  .gantt__row.is-done .gantt__title { text-decoration: line-through; color: var(--muted); }
+  .gantt__tag { flex-shrink: 0; font-size: 0.58rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.08rem 0.3rem; border-radius: 3px; }
+  .gantt__due { flex-shrink: 0; font-size: 0.7rem; color: var(--muted); width: 3.6rem; text-align: right; }
+  .gantt__due.is-overdue { color: var(--red); font-weight: 600; }
+
+  .gantt__track { position: relative; flex: 0 0 calc(var(--day) * var(--days)); border-bottom: 1px solid #f1f5f9; }
+  .gantt__bar {
+    position: absolute; top: 7px; height: calc(var(--row-h) - 14px); min-width: 6px;
+    border-radius: 4px; background: var(--bar, #64748b); cursor: pointer; z-index: 2;
+    display: block; text-decoration: none;
+  }
+  .gantt__bar:hover, .gantt__bar:focus-visible { filter: brightness(1.1); outline: 2px solid var(--black); outline-offset: 1px; }
+  .gantt__bar.is-estimated { background: repeating-linear-gradient(135deg, var(--bar, #64748b) 0 5px, color-mix(in srgb, var(--bar, #64748b) 45%, #fff) 5px 10px); }
+  .gantt__bar.is-done { opacity: 0.35; }
+  .gantt__bar.is-overdue { box-shadow: 0 0 0 2px var(--red); }
+  .gantt__lock { position: absolute; left: calc(100% + 4px); top: 50%; transform: translateY(-50%); font-size: 0.65rem; color: #94a3b8; }
+  .gantt__nodate { position: absolute; left: 0.5rem; top: 50%; transform: translateY(-50%); font-size: 0.7rem; color: var(--muted); font-style: italic; }
+
+  /* Marker lines and arrows sit over the timeline part of the body. */
+  .gantt__overlay { position: absolute; top: 0; bottom: 0; left: var(--label-w); width: calc(var(--day) * var(--days)); pointer-events: none; z-index: 1; }
+  .gantt__line { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed var(--line, #94a3b8); opacity: 0.7; }
+  .gantt__line--today { border-left: 2px solid var(--red); opacity: 0.8; }
+  .gantt__monthline { position: absolute; top: 0; bottom: 0; border-left: 1px solid #f1f5f9; }
+  .gantt__arrows { position: absolute; inset: 0; overflow: visible; z-index: 3; }
+  .gantt__arrows path { fill: none; stroke: #94a3b8; stroke-width: 1.25; }
+  .gantt__arrows path.is-open { stroke: #64748b; }
+  .gantt-scroll.hide-arrows .gantt__arrows { display: none; }
+
+  .gantt-empty { padding: 2rem; color: var(--muted); text-align: center; }
+</style>
+
+<div class="gantt-tools">
+  <div class="pos-tabs" role="group" aria-label="Zoom">
+    <button type="button" class="pos-tab" data-zoom="14">Weeks</button>
+    <button type="button" class="pos-tab" data-zoom="6">Months</button>
+    <button type="button" class="pos-tab" data-zoom="3">Quarters</button>
+  </div>
+  <label><input type="checkbox" id="gantt-arrows" checked> Dependencies</label>
+  <span class="gantt-legend" aria-hidden="true">
+    <span><i class="sw"></i> Start to deadline</span>
+    <span><i class="sw sw--est"></i> Start estimated</span>
+    <span><i class="sw sw--done"></i> Done</span>
+    <span><i class="sw sw--late"></i> Overdue</span>
+    <span><i class="bi bi-lock-fill" style="color:#94a3b8;"></i> Waiting</span>
+  </span>
+</div>
+
+{% if groups is empty %}
+  <div class="gantt-scroll"><p class="gantt-empty">No tasks match these filters.</p></div>
+{% else %}
+<div class="gantt-scroll" id="gantt-scroll">
+  <div class="gantt" id="gantt" style="--day: 6px; --days: {{ days }};">
+    <div class="gantt__head">
+      <div class="gantt__corner">Task</div>
+      <div class="gantt__scale">
+        {% for m in months %}
+          <div class="gantt__month" style="left: calc(var(--day) * {{ m.offset }}); width: calc(var(--day) * {{ m.days }});">{{ m.label }}</div>
+        {% endfor %}
+        {% for p in phases %}
+          {% set from = p.start ?? (loop.first ? 0 : phases[loop.index0 - 1].end) %}
+          <div class="gantt__phase" title="{{ p.milestone.title }} · due {{ p.milestone.endDate|date('j M Y') }}"
+               style="left: calc(var(--day) * {{ from }} + 1px); width: calc(var(--day) * {{ max(p.end - from, 1) }} - 2px); background: {{ p.milestone.color ?: 'var(--teal)' }};">
+            {{ p.milestone.title }}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="gantt__body" id="gantt-body">
+      <div class="gantt__overlay">
+        {% for m in months %}<div class="gantt__monthline" style="left: calc(var(--day) * {{ m.offset }});"></div>{% endfor %}
+        {% for p in phases %}
+          <div class="gantt__line" style="left: calc(var(--day) * {{ p.end }}); --line: {{ p.milestone.color ?: 'var(--teal)' }};" title="End of {{ p.milestone.title }}"></div>
+        {% endfor %}
+        {% if todayOffset is not null %}
+          <div class="gantt__line gantt__line--today" style="left: calc(var(--day) * {{ todayOffset }} + var(--day) / 2);" title="Today"></div>
+        {% endif %}
+        <svg class="gantt__arrows" id="gantt-arrows-svg" aria-hidden="true">
+          <defs>
+            <marker id="gantt-arrowhead" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0,0 L8,4 L0,8 z" style="fill:#64748b;stroke:none;"></path>
+            </marker>
+          </defs>
+        </svg>
+      </div>
+
+      {% for g in groups %}
+        <div class="gantt__group" style="--lane: {{ g.stream and g.stream.color ? g.stream.color : 'var(--border)' }};">
+          <div class="gantt__label">{{ g.stream ? g.stream.name : 'No stream' }} <span style="font-weight:400;color:var(--muted);font-size:0.7rem;">{{ g.rows|length }}</span></div>
+          <div class="gantt__track" style="border-bottom:0;"></div>
+        </div>
+        {% for row in g.rows %}
+          {% set task = row.task %}
+          {% set overdue = task.isOverdue(today) %}
+          {% set editUrl = path('app_admin_plan_task_edit', {id: task.id}) %}
+          <div class="gantt__row{{ task.done ? ' is-done' : '' }}" id="task-{{ task.id }}">
+            <div class="gantt__label">
+              <a href="{{ editUrl }}" class="gantt__title" data-task-modal="Edit task" title="{{ task.title }}">{{ task.title }}</a>
+              {% if task.tag %}<span class="gantt__tag" style="background:{{ task.tag.effectiveColor }};color:{{ task.tag.textColor }};">{{ task.tag.name }}</span>{% endif %}
+              <span class="gantt__due{{ overdue ? ' is-overdue' : '' }}">{{ task.dueDate ? task.dueDate|date('j M') : '' }}</span>
+            </div>
+            <div class="gantt__track">
+              {% if row.offset is not null %}
+                <a href="{{ editUrl }}" data-task-modal="Edit task"
+                   class="gantt__bar{{ row.estimated ? ' is-estimated' : '' }}{{ task.done ? ' is-done' : '' }}{{ overdue ? ' is-overdue' : '' }}{{ task.blocked ? ' is-blocked' : '' }}"
+                   style="left: calc(var(--day) * {{ row.offset }}); width: calc(var(--day) * {{ row.length }}); --bar: {{ g.stream and g.stream.color ? g.stream.color : '#64748b' }};"
+                   data-id="{{ task.id }}" data-deps="{{ task.dependsOn|map(d => d.id)|join(',') }}" data-done="{{ task.done ? 1 : 0 }}"
+                   title="{{ task.title }} · {{ row.start|date('j M') }}{{ row.estimated ? ' (estimated)' : '' }} – {{ row.end|date('j M Y') }}{{ task.blocked ? ' · waiting on another task' : '' }}{{ task.done ? ' · done' : '' }}"
+                   aria-label="{{ task.title }}, {{ row.start|date('j M') }} to {{ row.end|date('j M Y') }}">{% if task.blocked %}<i class="bi bi-lock-fill gantt__lock" aria-hidden="true"></i>{% endif %}</a>
+              {% else %}
+                <span class="gantt__nodate">No dates</span>
+              {% endif %}
+            </div>
+          </div>
+        {% endfor %}
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{{ include('admin/plan/_task_modal.html.twig') }}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const scroll = document.getElementById('gantt-scroll');
+    const gantt = document.getElementById('gantt');
+    if (!gantt) return;
+    const svg = document.getElementById('gantt-arrows-svg');
+    const body = document.getElementById('gantt-body');
+    const NS = 'http://www.w3.org/2000/svg';
+
+    // Dependency arrows: from the end of each prerequisite's bar to the start of the task waiting on it.
+    function drawArrows() {
+      svg.querySelectorAll('path.dep').forEach(function (p) { p.remove(); });
+      const origin = svg.getBoundingClientRect();
+      const bars = {};
+      body.querySelectorAll('.gantt__bar').forEach(function (bar) { bars[bar.dataset.id] = bar; });
+      Object.values(bars).forEach(function (to) {
+        if (!to.dataset.deps) return;
+        const t = to.getBoundingClientRect();
+        to.dataset.deps.split(',').forEach(function (id) {
+          const from = bars[id];
+          if (!from) return;   // filtered out, or no dates
+          const f = from.getBoundingClientRect();
+          const x1 = f.right - origin.left, y1 = f.top + f.height / 2 - origin.top;
+          const x2 = t.left - origin.left, y2 = t.top + t.height / 2 - origin.top;
+          const elbow = Math.max(x1 + 6, Math.min(x2 - 6, x1 + 12));
+          const path = document.createElementNS(NS, 'path');
+          path.setAttribute('class', 'dep' + (from.dataset.done === '1' ? '' : ' is-open'));
+          path.setAttribute('d', x2 - 6 >= x1 + 6
+            ? 'M' + x1 + ',' + y1 + ' H' + elbow + ' V' + y2 + ' H' + x2
+            // Starts before its prerequisite ends: loop round beneath the prerequisite.
+            : 'M' + x1 + ',' + y1 + ' h6 V' + (y1 + (y2 > y1 ? 1 : -1) * 15) + ' H' + (x2 - 8) + ' V' + y2 + ' H' + x2);
+          path.setAttribute('marker-end', 'url(#gantt-arrowhead)');
+          svg.append(path);
+        });
+      });
+    }
+
+    // Zoom: the width of a day. Remembered per browser.
+    const zoomButtons = document.querySelectorAll('[data-zoom]');
+    function setZoom(px) {
+      gantt.style.setProperty('--day', px + 'px');
+      zoomButtons.forEach(function (b) { b.classList.toggle('is-active', b.dataset.zoom === String(px)); });
+      try { localStorage.setItem('planGanttZoom', px); } catch (e) {}
+      drawArrows();
+    }
+    let saved = 6;
+    try { saved = parseInt(localStorage.getItem('planGanttZoom'), 10) || 6; } catch (e) {}
+    zoomButtons.forEach(function (b) { b.addEventListener('click', function () { setZoom(parseInt(b.dataset.zoom, 10)); }); });
+
+    const arrowsToggle = document.getElementById('gantt-arrows');
+    arrowsToggle.addEventListener('change', function () {
+      scroll.classList.toggle('hide-arrows', !arrowsToggle.checked);
+      try { localStorage.setItem('planGanttArrows', arrowsToggle.checked ? '1' : '0'); } catch (e) {}
+    });
+    try {
+      if (localStorage.getItem('planGanttArrows') === '0') { arrowsToggle.checked = false; scroll.classList.add('hide-arrows'); }
+    } catch (e) {}
+
+    setZoom(saved);
+    window.addEventListener('resize', drawArrows);
+
+    // Start scrolled to just before today (or to the task named in the address, after a save).
+    const target = /^#task-\d+$/.test(location.hash) ? document.querySelector(location.hash) : null;
+    const todayLine = document.querySelector('.gantt__line--today');
+    if (target) {
+      const bar = target.querySelector('.gantt__bar');
+      target.scrollIntoView({block: 'center'});
+      if (bar) scroll.scrollLeft = Math.max(0, bar.offsetLeft - 120);
+      target.classList.add('is-flash');
+    } else if (todayLine) {
+      scroll.scrollLeft = Math.max(0, todayLine.offsetLeft - 60);
+    }
+  })();
+</script>
+{% endblock %}

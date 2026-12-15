@@ -1,8 +1,8 @@
-<div class="result-count">{{ payments|length }} {{ payments|length == 1 ? 'payment' : 'payments' }}</div>
+<div class="result-count">{{ payments|length }} {{ payments|length == 1 ? 'receipt' : 'receipts' }}</div>
 
 {% if payments is empty %}
   <div class="empty">
-    <strong>No payments found</strong>
+    <strong>No receipts found</strong>
     Try adjusting your search or date range.
   </div>
 {% else %}
@@ -48,9 +48,9 @@
               <td>
                 {% if payment.status != 'succeeded' %}
                   <form method="post" action="{{ path('app_admin_payment_delete', {id: payment.id}) }}"
-                        onsubmit="return confirm('Delete this payment record? This can\'t be undone.');">
+                        onsubmit="return confirm('Delete this receipt? This can\'t be undone.');">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token('admin_payment_delete_' ~ payment.id) }}">
-                    <button type="submit" class="btn btn--ghost btn--sm" title="Delete payment" aria-label="Delete payment" style="color:var(--red);border-color:var(--red);padding:0.35rem 0.5rem;line-height:1;">
+                    <button type="submit" class="btn btn--ghost btn--sm" title="Delete receipt" aria-label="Delete receipt" style="color:var(--red);border-color:var(--red);padding:0.35rem 0.5rem;line-height:1;">
                       <i class="bi bi-trash"></i>
                     </button>
                   </form>

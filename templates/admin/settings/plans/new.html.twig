@@ -1,0 +1,41 @@
+{% extends 'admin/base.html.twig' %}
+{% block title %}New plan — Settings{% endblock %}
+
+{% block content %}
+{% set r = app.request.request %}
+<div class="page-header">
+  <h1><a href="{{ path('app_admin_settings_plans') }}" class="page-header__crumb">Plans</a> &raquo; New plan</h1>
+  <a href="{{ path('app_admin_settings_plans') }}" class="btn btn--ghost btn--sm">← Cancel</a>
+</div>
+
+{% if error %}<div class="flash flash--error">{{ error }}</div>{% endif %}
+
+<form method="post" action="{{ path('app_admin_settings_plan_new') }}" novalidate>
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token('admin_plan_new') }}">
+  <div class="card">
+    <div class="form-group">
+      <label for="name">Name</label>
+      <input type="text" id="name" name="name" class="form-control" maxlength="120" value="{{ r.get('name') }}"
+             placeholder="e.g. Zone 3 ropes build" required autocomplete="off" autofocus>
+    </div>
+    <div class="form-group">
+      <label for="description">Description</label>
+      <textarea id="description" name="description" class="form-control" rows="2">{{ r.get('description') }}</textarea>
+    </div>
+    <div class="form-group" style="margin-bottom:0;">
+      <label for="copyFrom">Start with streams and tags from</label>
+      <select id="copyFrom" name="copyFrom" class="form-control">
+        <option value="">Nothing — I'll add them</option>
+        {% for b in boards %}
+          <option value="{{ b.id }}"{{ (app.request.isMethod('POST') ? r.get('copyFrom') == b.id : loop.first) ? ' selected' : '' }}>{{ b.name }} ({{ b.streams|length }} streams, {{ b.tags|length }} tags)</option>
+        {% endfor %}
+      </select>
+      <p style="font-size:0.75rem;color:var(--muted);margin:0.3rem 0 0;">Only the streams and tags are copied, not milestones or tasks. You can change them on the next page.</p>
+    </div>
+  </div>
+  <div class="form-actions">
+    <button type="submit" class="btn btn--teal">Create plan</button>
+    <a href="{{ path('app_admin_settings_plans') }}" class="btn btn--ghost">Cancel</a>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends 'admin/base.html.twig' %}
+{% block title %}Plan{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>Plan</h1>
+</div>
+
+{% if boards is empty %}
+  <div class="empty">
+    <strong>No boards yet</strong>
+    {% if is_granted('ROLE_ADMIN') %}Create one in <a href="{{ path('app_admin_settings_plans') }}">Settings → Plans</a>.{% else %}Ask an admin to create one.{% endif %}
+  </div>
+{% else %}
+  <div class="table-scroll">
+    <table class="admin-table">
+      <thead><tr><th>Board</th><th>Created</th></tr></thead>
+      <tbody>
+        {% for board in boards %}
+          <tr>
+            <td><a href="{{ path('app_admin_plan_board', {id: board.id}) }}" class="admin-table__link">{{ board.name }}</a></td>
+            <td class="admin-table__muted">{{ board.createdAt|date('d M Y') }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endif %}
+{% endblock %}

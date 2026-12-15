@@ -1,0 +1,828 @@
+<?php
+
+namespace App\Controller\Admin;
+
+use App\Entity\Board;
+use App\Entity\Milestone;
+use App\Entity\Task;
+use App\Entity\User;
+use App\Repository\BoardRepository;
+use App\Repository\TaskRepository;
+use App\Repository\UserRepository;
+use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
+
+/**
+ * Project plans: a board of milestones (columns) by streams (rows), with tasks in each cell
+ * grouped by tag. Tasks and milestones are created and edited here; boards themselves (with their
+ * streams and tags) come from `app:plan:seed` for now.
+ */
+#[Route('/admin/plan')]
+#[IsGranted('ROLE_TEAM')]
+class AdminPlanController extends AbstractController
+{
+    #[Route('', name: 'app_admin_plan')]
+    public function index(BoardRepository $boardRepository): Response
+    {
+        $boards = $boardRepository->findBy([], ['createdAt' => 'ASC']);
+        if (count($boards) === 1) {
+            return $this->redirectToRoute('app_admin_plan_board', ['id' => $boards[0]->getId()]);
+        }
+
+        return $this->render('admin/plan/index.html.twig', ['boards' => $boards]);
+    }
+
+    #[Route('/{id}', name: 'app_admin_plan_board', requirements: ['id' => '\d+'])]
+    public function board(Request $request, Board $board, TaskRepository $taskRepository, BoardRepository $boardRepository): Response
+    {
+        [$tasks, $filters] = $this->filteredTasks($request, $board, $taskRepository);
+        $filters['allBoards'] = $boardRepository->findBy([], ['createdAt' => 'ASC']);
+
+        // Each task goes into its [milestone][stream] cell. 0 stands in for "none" on either axis,
+        // and only gets a column/row if something uses it.
+        $cells = [];
+        foreach ($tasks as $task) {
+            $cells[$task->getMilestone()?->getId() ?? 0][$task->getStream()?->getId() ?? 0][] = $task;
+        }
+
+        return $this->render('admin/plan/board.html.twig', $filters + [
+            'board'          => $board,
+            'cells'          => $cells,
+            'hasUnscheduled' => isset($cells[0]),
+            'hasNoStream'    => (bool) array_filter($cells, static fn (array $row) => isset($row[0])),
+            'today'          => new \DateTimeImmutable('today'),
+        ]);
+    }
+
+    /**
+     * The same tasks as a timeline: a row per task, grouped by stream, with a bar from start to
+     * deadline, each milestone's end date as a marker line, and arrows for dependencies (drawn
+     * client-side). A task without a start date is drawn from the later of its milestone's start and
+     * its dependencies' deadlines, hatched to show the start is estimated.
+     */
+    #[Route('/{id}/gantt', name: 'app_admin_plan_gantt', requirements: ['id' => '\d+'])]
+    public function gantt(Request $request, Board $board, TaskRepository $taskRepository, BoardRepository $boardRepository): Response
+    {
+        [$tasks, $filters] = $this->filteredTasks($request, $board, $taskRepository);
+        $filters['allBoards'] = $boardRepository->findBy([], ['createdAt' => 'ASC']);
+        $today = new \DateTimeImmutable('today');
+
+        // Milestones only have a deadline: each phase starts the day after the previous one's.
+        $phaseStart = [];
+        $previousEnd = null;
+        foreach ($board->getMilestones() as $m) {
+            $phaseStart[$m->getId()] = $previousEnd?->modify('+1 day');
+            $previousEnd = $m->getEndDate() ?? $previousEnd;
+        }
+
+        // Work out each task's bar.
+        $bars = [];
+        foreach ($tasks as $task) {
+            $end   = $task->getDueDate();
+            $start = $task->getStartDate();
+            $estimated = false;
+            if (!$start) {
+                $candidates = array_filter([$task->getMilestone() ? $phaseStart[$task->getMilestone()->getId()] ?? null : null]);
+                foreach ($task->getDependsOn() as $dep) {
+                    if ($dep->getDueDate()) {
+                        $candidates[] = $dep->getDueDate()->modify('+1 day');
+                    }
+                }
+                $start = $candidates ? max($candidates) : null;
+                $estimated = $start !== null;
+            }
+            if ($end && (!$start || $start > $end)) {
+                $start = $end;              // nothing better to go on: a one-day bar on the deadline
+                $estimated = false;
+            }
+            if (!$end && $start) {
+                $end = $start;              // no deadline: a one-day bar where it starts
+            }
+            $bars[$task->getId()] = ['task' => $task, 'start' => $start, 'end' => $end, 'estimated' => $estimated];
+        }
+
+        // The span: whole months around every bar and milestone.
+        $dates = [];
+        foreach ($bars as $bar) {
+            array_push($dates, ...array_filter([$bar['start'], $bar['end']]));
+        }
+        foreach ($board->getMilestones() as $m) {
+            array_push($dates, ...array_filter([$m->getEndDate()]));
+        }
+        if (!$dates) {
+            $dates = [$today];
+        }
+        $rangeStart = min($dates)->modify('first day of this month');
+        $rangeEnd   = max($dates)->modify('last day of this month');
+        $days       = (int) $rangeStart->diff($rangeEnd)->days + 1;
+        $offset     = static fn (\DateTimeImmutable $d) => (int) $rangeStart->diff($d)->format('%r%a');
+
+        $months = [];
+        for ($m = $rangeStart; $m <= $rangeEnd; $m = $m->modify('first day of next month')) {
+            $months[] = ['label' => $m->format('M Y'), 'offset' => $offset($m), 'days' => (int) $m->format('t')];
+        }
+
+        $phases = [];
+        foreach ($board->getMilestones() as $m) {
+            if ($m->getEndDate()) {
+                $phases[] = [
+                    'milestone' => $m,
+                    'start'     => isset($phaseStart[$m->getId()]) ? $offset($phaseStart[$m->getId()]) : null,
+                    'end'       => $offset($m->getEndDate()) + 1,   // the line sits at the end of that day
+                ];
+            }
+        }
+
+        // Rows grouped by stream (board order, then "No stream"), each sorted by when it starts.
+        $groups = [];
+        foreach (array_merge($board->getStreams()->toArray(), [null]) as $stream) {
+            $rows = array_filter($bars, static fn (array $b) => $b['task']->getStream() === $stream);
+            if (!$rows) {
+                continue;
+            }
+            usort($rows, static fn (array $a, array $b) =>
+                [$a['start'] === null, $a['start'], $a['end'], $a['task']->getPosition()]
+                <=> [$b['start'] === null, $b['start'], $b['end'], $b['task']->getPosition()]);
+            $groups[] = ['stream' => $stream, 'rows' => array_map(static fn (array $b) => $b + [
+                'offset' => $b['start'] ? $offset($b['start']) : null,
+                'length' => $b['start'] ? $offset($b['end']) - $offset($b['start']) + 1 : null,
+            ], $rows)];
+        }
+
+        return $this->render('admin/plan/gantt.html.twig', $filters + [
+            'board'  => $board,
+            'groups' => $groups,
+            'months' => $months,
+            'phases' => $phases,
+            'days'   => $days,
+            'todayOffset' => $today >= $rangeStart && $today <= $rangeEnd ? $offset($today) : null,
+            'today'  => $today,
+        ]);
+    }
+
+    /**
+     * The board's tasks with the view filters (tag, assignee, hide done) applied, plus the values
+     * the shared header needs to show them.
+     *
+     * @return array{0: Task[], 1: array<string, mixed>}
+     */
+    private function filteredTasks(Request $request, Board $board, TaskRepository $taskRepository): array
+    {
+        $tagId      = $this->queryId($request, 'tag');
+        $assigneeId = $this->queryId($request, 'assignee');
+        $involvesId = $this->queryId($request, 'involves');
+        $status     = $this->queryStatus($request);
+        $search     = $this->querySearch($request);
+        // Done tasks are hidden unless the box is unticked (which sends hideDone=0).
+        $hideDone   = $request->query->has('hideDone') ? $request->query->getBoolean('hideDone') : true;
+        if ($status === Task::STATUS_DONE) {
+            $hideDone = false;   // asking for done tasks wins over hiding them
+        }
+
+        $allTasks = $taskRepository->findForBoard($board);
+
+        // Each filter offers only the people who actually appear on this board.
+        $assignees = $involved = [];
+        foreach ($allTasks as $task) {
+            if ($task->getAssignee()) {
+                $assignees[$task->getAssignee()->getId()] = $task->getAssignee();
+            }
+            foreach ($task->getContacts() as $person) {
+                $involved[$person->getId()] = $person;
+            }
+        }
+        uasort($involved, static fn (User $a, User $b) => $a->getDisplayName() <=> $b->getDisplayName());
+
+        $tasks = array_values(array_filter($allTasks, static function (Task $task) use ($tagId, $assigneeId, $involvesId, $status, $search, $hideDone) {
+            if ($hideDone && $task->isDone()) {
+                return false;
+            }
+            if ($status && $task->getStatus() !== $status) {
+                return false;
+            }
+            if ($search !== '' && !self::matchesSearch($task, $search)) {
+                return false;
+            }
+            if ($tagId && $task->getTag()?->getId() !== $tagId) {
+                return false;
+            }
+            if ($assigneeId && $task->getAssignee()?->getId() !== $assigneeId) {
+                return false;
+            }
+            if ($involvesId && !$task->getContacts()->exists(static fn ($k, User $u) => $u->getId() === $involvesId)) {
+                return false;
+            }
+            return true;
+        }));
+
+        return [$tasks, [
+            'assignees'       => $assignees,
+            'currentTag'      => $tagId,
+            'currentAssignee' => $assigneeId,
+            'involvedPeople'  => $involved,
+            'currentInvolves' => $involvesId,
+            'currentStatus'   => $status,
+            'currentSearch'   => $search,
+            'hideDone'        => $hideDone,
+        ]];
+    }
+
+    /**
+     * Everything assigned to one team member (you, unless another is picked), across every plan,
+     * grouped by plan, then by phase (milestone) in plan order, with what they finished in the last
+     * fortnight at the bottom.
+     */
+    #[Route('/mine', name: 'app_admin_plan_mine')]
+    public function mine(Request $request, TaskRepository $taskRepository, BoardRepository $boardRepository, UserRepository $userRepository): Response
+    {
+        /** @var User $me */
+        $me   = $this->getUser();
+        $team = $userRepository->findTeam('firstName');
+
+        $person = $me;
+        if ($forId = $this->queryId($request, 'for')) {
+            foreach ($team as $member) {
+                if ($member->getId() === $forId) {
+                    $person = $member;
+                }
+            }
+        }
+
+        $today  = new \DateTimeImmutable('today');
+        $phases = [];   // keyed by milestone id ("none-<board id>" / "none" for tasks without one)
+        $done   = [];
+        $includeInvolved = $request->query->getBoolean('involved');
+        $status = $this->queryStatus($request);
+        $search = $this->querySearch($request);
+        foreach ($taskRepository->findAssignedTo($person, $includeInvolved) as $task) {
+            if ($status && $task->getStatus() !== $status) {
+                continue;
+            }
+            if ($search !== '' && !self::matchesSearch($task, $search)) {
+                continue;
+            }
+            if ($task->isDone()) {
+                if ($task->getCompletedAt() >= $today->modify('-14 days')) {
+                    $done[] = $task;
+                }
+                continue;
+            }
+            $milestone = $task->getMilestone();
+            $key = $milestone ? (string) $milestone->getId() : 'none-' . ($task->getBoard()?->getId() ?? 0);
+            $phases[$key] ??= ['milestone' => $milestone, 'board' => $task->getBoard(), 'tasks' => [], 'overdue' => 0];
+            $phases[$key]['tasks'][] = $task;   // already in deadline order
+            if ($task->isOverdue($today)) {
+                $phases[$key]['overdue']++;
+            }
+        }
+        // Plan order: each board in turn (oldest first), its phases left to right, then its tasks with no phase.
+        uasort($phases, static fn (array $a, array $b) => [
+            $a['board']?->getId() ?? PHP_INT_MAX, $a['milestone'] === null, $a['milestone']?->getPosition(), $a['milestone']?->getId(),
+        ] <=> [
+            $b['board']?->getId() ?? PHP_INT_MAX, $b['milestone'] === null, $b['milestone']?->getPosition(), $b['milestone']?->getId(),
+        ]);
+        usort($done, static fn (Task $a, Task $b) => $b->getCompletedAt() <=> $a->getCompletedAt());
+
+        // Then nest the phases under their plan, keeping that order ("No plan" last).
+        $plans = [];
+        foreach ($phases as $phase) {
+            $key = $phase['board']?->getId() ?? 0;
+            $plans[$key] ??= ['board' => $phase['board'], 'phases' => [], 'count' => 0, 'overdue' => 0];
+            $plans[$key]['phases'][] = $phase;
+            $plans[$key]['count']   += count($phase['tasks']);
+            $plans[$key]['overdue'] += $phase['overdue'];
+        }
+
+        return $this->render('admin/plan/mine.html.twig', [
+            'board'   => $boardRepository->findOneBy([], ['createdAt' => 'ASC']),
+            'view'    => 'mine',
+            'person'  => $person,
+            'isMe'    => $person === $me,
+            'includeInvolved' => $includeInvolved,
+            'currentStatus'   => $status,
+            'currentSearch'   => $search,
+            'team'    => $team,
+            'plans'   => $plans,
+            'openCount' => array_sum(array_column($plans, 'count')),
+            'done'    => $done,
+            'today'   => $today,
+        ]);
+    }
+
+    // ── Tasks ────────────────────────────────────────────────────────────────
+
+    #[Route('/{id}/tasks/new', name: 'app_admin_plan_task_new', requirements: ['id' => '\d+'], methods: ['GET', 'POST'])]
+    public function taskNew(Request $request, Board $board, TaskRepository $taskRepository, UserRepository $userRepository, EntityManagerInterface $em): Response
+    {
+        $task = (new Task(''))->setBoard($board);
+
+        // Pre-fill from the cell's "+" link.
+        $task->setMilestone($this->findIn($board->getMilestones()->toArray(), $this->queryId($request, 'milestone')));
+        $task->setStream($this->findIn($board->getStreams()->toArray(), $this->queryId($request, 'stream')));
+        $task->setTag($this->findIn($board->getTags()->toArray(), $this->queryId($request, 'tag')));
+
+        $error = null;
+        if ($request->isMethod('POST')) {
+            if (!$this->isCsrfTokenValid('plan_task_new_' . $board->getId(), $request->request->get('_csrf_token'))) {
+                $this->addFlash('error', 'Access denied.');
+                return $this->redirectToRoute('app_admin_plan_board', ['id' => $board->getId()]);
+            }
+
+            $error = $this->applyTaskForm($request, $task, $board, $taskRepository, $userRepository);
+            if (!$error) {
+                /** @var User $user */
+                $user = $this->getUser();
+                $task->setCreatedBy($user);
+                $em->persist($task);
+                $em->flush();
+
+                $this->addFlash('success', 'Task added.');
+                return $this->taskSaved($request, $board, $task);
+            }
+        }
+
+        return $this->renderTaskForm($task, $board, $error, $taskRepository, $userRepository);
+    }
+
+    #[Route('/tasks/{id}/edit', name: 'app_admin_plan_task_edit', requirements: ['id' => '\d+'], methods: ['GET', 'POST'])]
+    public function taskEdit(Request $request, Task $task, TaskRepository $taskRepository, UserRepository $userRepository, EntityManagerInterface $em): Response
+    {
+        $board = $task->getBoard();
+        if (!$board) {
+            throw $this->createNotFoundException('This task isn\'t on a plan.');
+        }
+
+        $error = null;
+        if ($request->isMethod('POST')) {
+            if (!$this->isCsrfTokenValid('plan_task_edit_' . $task->getId(), $request->request->get('_csrf_token'))) {
+                $this->addFlash('error', 'Access denied.');
+                return $this->redirectToRoute('app_admin_plan_board', ['id' => $board->getId()]);
+            }
+
+            $error = $this->applyTaskForm($request, $task, $board, $taskRepository, $userRepository);
+            if (!$error) {
+                $em->flush();
+                $this->addFlash('success', 'Task saved.');
+                return $this->taskSaved($request, $board, $task);
+            }
+        }
+
+        return $this->renderTaskForm($task, $board, $error, $taskRepository, $userRepository);
+    }
+
+    /** The card's "Mark done" / "Reopen" button. */
+    #[Route('/tasks/{id}/status', name: 'app_admin_plan_task_status', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function taskStatus(Request $request, Task $task, EntityManagerInterface $em): Response
+    {
+        $board = $task->getBoard();
+        if (!$this->isCsrfTokenValid('plan_task_status_' . $task->getId(), $request->request->get('_csrf_token')) || !$board) {
+            $this->addFlash('error', 'Access denied.');
+            return $board ? $this->redirectToRoute('app_admin_plan_board', ['id' => $board->getId()]) : $this->redirectToRoute('app_admin_plan');
+        }
+
+        $status = $request->request->get('status', '');
+        if (!isset(Task::STATUSES[$status])) {
+            $this->addFlash('error', 'Unknown status.');
+            return $this->redirectToBoard($board, $task);
+        }
+
+        /** @var User $user */
+        $user = $this->getUser();
+        $task->setStatus($status, $user);
+        $em->flush();
+
+        if ($task->isDone() && ($open = $this->openDependencies($task))) {
+            $this->addFlash('error', sprintf('Marked done, but it depends on %s, which %s still open.',
+                $this->quotedList($open), count($open) === 1 ? 'is' : 'are'));
+        } else {
+            $this->addFlash('success', $task->isDone() ? 'Marked done.' : sprintf('"%s" is now %s.', $task->getTitle(), mb_strtolower($task->getStatusLabel())));
+        }
+
+        // The board's status menu posts in the background, then reloads the page itself.
+        if ($request->isXmlHttpRequest()) {
+            return $this->json(['status' => $task->getStatus(), 'label' => $task->getStatusLabel()]);
+        }
+
+        return $this->safeReturn($request) ?? $this->redirectToBoard($board, $task);
+    }
+
+    /**
+     * The shared "Assign" modal (admin/_assign_modal.html.twig) posts the chosen team member here,
+     * or nothing to unassign. Goes back to the page it came from (?returnTo=, kept within the plan).
+     */
+    #[Route('/tasks/{id}/assign', name: 'app_admin_plan_task_assign', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function taskAssign(Request $request, Task $task, UserRepository $userRepository, EntityManagerInterface $em): Response
+    {
+        $board = $task->getBoard();
+        $back  = $this->safeReturn($request) ?? ($board ? $this->redirectToBoard($board, $task) : $this->redirectToRoute('app_admin_plan_mine'));
+
+        if (!$this->isCsrfTokenValid('plan_task_assign_' . $task->getId(), $request->request->get('_csrf_token'))) {
+            $this->addFlash('error', 'Access denied.');
+            return $back;
+        }
+
+        $userId = (int) $request->request->get('userId', 0);
+        if (!$userId) {
+            $task->setAssignee(null);
+            $em->flush();
+            $this->addFlash('success', sprintf('"%s" is now unassigned.', $task->getTitle()));
+            return $back;
+        }
+
+        $assignee = $userRepository->find($userId);
+        if (!$assignee || !$assignee->isStaff()) {
+            $this->addFlash('error', 'Tasks can only be assigned to a team member.');
+            return $back;
+        }
+
+        $task->setAssignee($assignee);
+        $em->flush();
+        $this->addFlash('success', sprintf('"%s" assigned to %s.', $task->getTitle(), $assignee->getDisplayName() ?: $assignee->getEmail()));
+        return $back;
+    }
+
+    #[Route('/tasks/{id}/delete', name: 'app_admin_plan_task_delete', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function taskDelete(Request $request, Task $task, EntityManagerInterface $em): Response
+    {
+        $board = $task->getBoard();
+        if (!$this->isCsrfTokenValid('plan_task_delete_' . $task->getId(), $request->request->get('_csrf_token'))) {
+            $this->addFlash('error', 'Access denied.');
+            return $this->redirectToRoute('app_admin_plan_task_edit', ['id' => $task->getId()]);
+        }
+
+        $em->remove($task);
+        $em->flush();
+
+        $this->addFlash('success', 'Task deleted.');
+        return $board ? $this->redirectToRoute('app_admin_plan_board', ['id' => $board->getId()]) : $this->redirectToRoute('app_admin_plan');
+    }
+
+    // ── Milestones ───────────────────────────────────────────────────────────
+
+    #[Route('/{id}/milestones/new', name: 'app_admin_plan_milestone_new', requirements: ['id' => '\d+'], methods: ['GET', 'POST'])]
+    public function milestoneNew(Request $request, Board $board, EntityManagerInterface $em): Response
+    {
+        $error = null;
+        if ($request->isMethod('POST')) {
+            if (!$this->isCsrfTokenValid('plan_milestone_new_' . $board->getId(), $request->request->get('_csrf_token'))) {
+                $this->addFlash('error', 'Access denied.');
+                return $this->redirectToRoute('app_admin_plan_board', ['id' => $board->getId()]);
+            }
+
+            $values = $this->parseMilestoneForm($request, $error);
+            if (!$error) {
+                $last = $board->getMilestones()->last();
+                $milestone = (new Milestone($board, $values['title']))->setPosition($last ? $last->getPosition() + 1 : 0);
+                $this->applyMilestoneValues($milestone, $values);
+                $em->persist($milestone);
+                $em->flush();
+
+                $this->addFlash('success', 'Milestone added.');
+                return $this->redirectToRoute('app_admin_plan_board', ['id' => $board->getId()]);
+            }
+        }
+
+        return $this->render('admin/plan/milestone_form.html.twig', [
+            'board' => $board, 'milestone' => null, 'error' => $error,
+        ]);
+    }
+
+    #[Route('/milestones/{id}/edit', name: 'app_admin_plan_milestone_edit', requirements: ['id' => '\d+'], methods: ['GET', 'POST'])]
+    public function milestoneEdit(Request $request, Milestone $milestone, EntityManagerInterface $em): Response
+    {
+        $board = $milestone->getBoard();
+        $error = null;
+        if ($request->isMethod('POST')) {
+            if (!$this->isCsrfTokenValid('plan_milestone_edit_' . $milestone->getId(), $request->request->get('_csrf_token'))) {
+                $this->addFlash('error', 'Access denied.');
+                return $this->redirectToRoute('app_admin_plan_board', ['id' => $board->getId()]);
+            }
+
+            $values = $this->parseMilestoneForm($request, $error);
+            if (!$error) {
+                $this->applyMilestoneValues($milestone, $values);
+                $em->flush();
+
+                $this->addFlash('success', 'Milestone saved.');
+                return $this->redirectToRoute('app_admin_plan_board', ['id' => $board->getId()]);
+            }
+        }
+
+        return $this->render('admin/plan/milestone_form.html.twig', [
+            'board' => $board, 'milestone' => $milestone, 'error' => $error,
+        ]);
+    }
+
+    /** The ← / → arrows on a column header: swaps it with its neighbour. */
+    #[Route('/milestones/{id}/move', name: 'app_admin_plan_milestone_move', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function milestoneMove(Request $request, Milestone $milestone, EntityManagerInterface $em): Response
+    {
+        $board = $milestone->getBoard();
+        if (!$this->isCsrfTokenValid('plan_milestone_move_' . $milestone->getId(), $request->request->get('_csrf_token'))) {
+            $this->addFlash('error', 'Access denied.');
+            return $this->redirectToRoute('app_admin_plan_board', ['id' => $board->getId()]);
+        }
+
+        // Renumber first, so positions are distinct even if they weren't before.
+        $ordered = array_values($board->getMilestones()->toArray());
+        usort($ordered, static fn (Milestone $a, Milestone $b) => [$a->getPosition(), $a->getId()] <=> [$b->getPosition(), $b->getId()]);
+        $index  = array_search($milestone, $ordered, true);
+        $target = $index + ($request->request->get('direction') === 'left' ? -1 : 1);
+        if ($index !== false && isset($ordered[$target])) {
+            [$ordered[$index], $ordered[$target]] = [$ordered[$target], $ordered[$index]];
+        }
+        foreach ($ordered as $i => $m) {
+            $m->setPosition($i);
+        }
+        $em->flush();
+
+        return $this->redirectToRoute('app_admin_plan_board', ['id' => $board->getId()]);
+    }
+
+    #[Route('/milestones/{id}/delete', name: 'app_admin_plan_milestone_delete', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function milestoneDelete(Request $request, Milestone $milestone, EntityManagerInterface $em): Response
+    {
+        $board = $milestone->getBoard();
+        if (!$this->isCsrfTokenValid('plan_milestone_delete_' . $milestone->getId(), $request->request->get('_csrf_token'))) {
+            $this->addFlash('error', 'Access denied.');
+            return $this->redirectToRoute('app_admin_plan_milestone_edit', ['id' => $milestone->getId()]);
+        }
+
+        // Its tasks aren't deleted — the database sets their milestone to null, so they move to "Unscheduled".
+        $board->getMilestones()->removeElement($milestone);
+        $em->remove($milestone);
+        $em->flush();
+
+        $this->addFlash('success', 'Milestone deleted. Its tasks are now under "Unscheduled".');
+        return $this->redirectToRoute('app_admin_plan_board', ['id' => $board->getId()]);
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+
+    /**
+     * Validates the task form and, only if it's all valid, applies it to $task. Returns an error
+     * message (nothing applied) or null.
+     */
+    private function applyTaskForm(Request $request, Task $task, Board $board, TaskRepository $taskRepository, UserRepository $userRepository): ?string
+    {
+        $r = $request->request;
+
+        $title = trim($r->get('title', ''));
+        if ($title === '') {
+            return 'Give the task a title.';
+        }
+
+        $milestone = $this->findIn($board->getMilestones()->toArray(), (int) $r->get('milestone'));
+        $stream    = $this->findIn($board->getStreams()->toArray(), (int) $r->get('stream'));
+        $tag       = $this->findIn($board->getTags()->toArray(), (int) $r->get('tag'));
+
+        $start = $this->parseDate($r->get('startDate', ''));
+        $due   = $this->parseDate($r->get('dueDate', ''));
+        if ($start === false || $due === false) {
+            return 'Enter dates as day, month and year.';
+        }
+        if ($start && $due && $start > $due) {
+            return 'The start date is after the deadline.';
+        }
+
+        $status = $r->get('status', Task::STATUS_TODO);
+        if (!isset(Task::STATUSES[$status])) {
+            return 'Choose a valid status.';
+        }
+
+        $assignee = null;
+        if ($assigneeId = (int) $r->get('assignee')) {
+            foreach ($userRepository->findTeam() as $member) {
+                if ($member->getId() === $assigneeId) {
+                    $assignee = $member;
+                }
+            }
+            if (!$assignee) {
+                return 'Assign the task to someone on the team.';
+            }
+        }
+
+        $boardTasks = [];
+        foreach ($taskRepository->findBy(['board' => $board]) as $other) {
+            $boardTasks[$other->getId()] = $other;
+        }
+        $dependsOn = [];
+        foreach ((array) $r->all('dependsOn') as $id) {
+            $other = $boardTasks[(int) $id] ?? null;
+            if (!$other || $other === $task) {
+                continue;
+            }
+            if ($task->getId() && $other->dependsOnTransitively($task)) {
+                return sprintf('"%s" already waits on this task, so this task can\'t also wait on it.', $other->getTitle());
+            }
+            $dependsOn[] = $other;
+        }
+
+        // Linked people are team members only.
+        $team = [];
+        foreach ($userRepository->findTeam() as $member) {
+            $team[$member->getId()] = $member;
+        }
+        $contacts = [];
+        foreach ((array) $r->all('contacts') as $id) {
+            if (!isset($team[(int) $id])) {
+                return 'Only team members can be linked to a task.';
+            }
+            $contacts[] = $team[(int) $id];
+        }
+
+        // All valid — apply.
+        /** @var User $me */
+        $me = $this->getUser();
+        $task->setTitle($title)
+            ->setDescription(trim(str_replace("\r\n", "\n", $r->get('description', ''))) ?: null)
+            ->setMilestone($milestone)
+            ->setStream($stream)
+            ->setTag($tag)
+            ->setStartDate($start)
+            ->setDueDate($due)
+            ->setStatus($status, $me)
+            ->setAssignee($assignee);
+
+        foreach ($task->getDependsOn()->toArray() as $existing) {
+            if (!in_array($existing, $dependsOn, true)) {
+                $task->removeDependency($existing);
+            }
+        }
+        foreach ($dependsOn as $other) {
+            $task->addDependency($other);
+        }
+
+        foreach ($task->getContacts()->toArray() as $existing) {
+            if (!in_array($existing, $contacts, true)) {
+                $task->removeContact($existing);
+            }
+        }
+        foreach ($contacts as $user) {
+            $task->addContact($user);
+        }
+
+        return null;
+    }
+
+    private function renderTaskForm(Task $task, Board $board, ?string $error, TaskRepository $taskRepository, UserRepository $userRepository): Response
+    {
+        // Tasks this one can't depend on: itself, and anything already waiting on it (that would loop).
+        $excluded = [];
+        if ($task->getId()) {
+            $excluded[$task->getId()] = true;
+            $stack = $task->getDependents()->toArray();
+            while ($stack) {
+                $t = array_pop($stack);
+                if (!isset($excluded[$t->getId()])) {
+                    $excluded[$t->getId()] = true;
+                    array_push($stack, ...$t->getDependents()->toArray());
+                }
+            }
+        }
+
+        $candidates = array_filter(
+            $taskRepository->findForBoard($board),
+            static fn (Task $t) => !isset($excluded[$t->getId()]),
+        );
+
+        // After a failed submit the form shows what was submitted, not what's saved.
+        $request  = $this->container->get('request_stack')->getCurrentRequest();
+        $contactIds = $request?->isMethod('POST')
+            ? array_map('intval', (array) $request->request->all('contacts'))
+            : $task->getContacts()->map(static fn (User $u) => $u->getId())->toArray();
+
+        // The board's modal asks for just the form; a direct visit gets the full page.
+        $template = $request?->isXmlHttpRequest() ? 'admin/plan/_task_form.html.twig' : 'admin/plan/task_form.html.twig';
+
+        return $this->render($template, [
+            'board'      => $board,
+            'task'       => $task,
+            'error'      => $error,
+            'candidates' => $candidates,
+            'contactIds' => $contactIds,
+            'team'       => $userRepository->findTeam('firstName'),
+        ], new Response(status: $error ? 422 : 200));
+    }
+
+    /** @return array{title: string, description: ?string, end: ?\DateTimeImmutable|false, color: ?string} */
+    private function parseMilestoneForm(Request $request, ?string &$error): array
+    {
+        $r = $request->request;
+        $values = [
+            'title'       => trim($r->get('title', '')),
+            'description' => trim(str_replace("\r\n", "\n", $r->get('description', ''))) ?: null,
+            'end'         => $this->parseDate($r->get('endDate', '')),
+            'color'       => preg_match('/^#[0-9a-fA-F]{6}$/', $r->get('color', '')) ? strtolower($r->get('color')) : null,
+        ];
+
+        if ($values['title'] === '') {
+            $error = 'Give the milestone a title.';
+        } elseif ($values['end'] === false) {
+            $error = 'Enter the deadline as day, month and year.';
+        }
+
+        return $values;
+    }
+
+    private function applyMilestoneValues(Milestone $milestone, array $values): void
+    {
+        $milestone->setTitle($values['title'])
+            ->setDescription($values['description'])
+            ->setEndDate($values['end'] ?: null)
+            ->setColor($values['color']);
+    }
+
+    /**
+     * An id from the query string, or 0. The filter selects send an empty value for "All"/"Anyone",
+     * which InputBag::getInt() rejects with an exception rather than reading as 0.
+     */
+    private function queryId(Request $request, string $key): int
+    {
+        $value = $request->query->get($key, '');
+        return is_string($value) && ctype_digit($value) ? (int) $value : 0;
+    }
+
+    /** The search box's text, trimmed; '' for none. */
+    private function querySearch(Request $request): string
+    {
+        $q = $request->query->get('q', '');
+        return is_string($q) ? mb_substr(trim($q), 0, 100) : '';
+    }
+
+    /** Whether $search appears anywhere in the task's title or description, ignoring case. */
+    private static function matchesSearch(Task $task, string $search): bool
+    {
+        return mb_stripos($task->getTitle(), $search) !== false
+            || mb_stripos($task->getDescription() ?? '', $search) !== false;
+    }
+
+    /** A task status from the query string, or '' for any. */
+    private function queryStatus(Request $request): string
+    {
+        $status = $request->query->get('status', '');
+        return is_string($status) && isset(Task::STATUSES[$status]) ? $status : '';
+    }
+
+    /** null for blank, false for unparseable. */
+    private function parseDate(?string $value): \DateTimeImmutable|false|null
+    {
+        $value = trim($value ?? '');
+        if ($value === '') {
+            return null;
+        }
+        return \DateTimeImmutable::createFromFormat('!Y-m-d', $value) ?: false;
+    }
+
+    /**
+     * @template T of object
+     * @param T[] $items
+     * @return T|null
+     */
+    private function findIn(array $items, int $id): ?object
+    {
+        foreach ($items as $item) {
+            if ($item->getId() === $id) {
+                return $item;
+            }
+        }
+        return null;
+    }
+
+    /** @return Task[] */
+    private function openDependencies(Task $task): array
+    {
+        return array_values(array_filter($task->getDependsOn()->toArray(), static fn (Task $t) => !$t->isDone()));
+    }
+
+    private function quotedList(array $tasks): string
+    {
+        return implode(', ', array_map(static fn (Task $t) => '"' . $t->getTitle() . '"', $tasks));
+    }
+
+    /** A returnTo (posted, or in the query string) pointing back into the plan pages — anything else is ignored. */
+    private function safeReturn(Request $request): ?Response
+    {
+        $to = (string) ($request->request->get('returnTo') ?? $request->query->get('returnTo', ''));
+        return str_starts_with($to, '/admin/plan') && !str_contains($to, '//') ? $this->redirect($to) : null;
+    }
+
+    /** After a save: the modal gets the URL to go to (it reloads the board), a full page gets a redirect. */
+    private function taskSaved(Request $request, Board $board, Task $task): Response
+    {
+        if ($request->isXmlHttpRequest()) {
+            return $this->json(['redirect' => $this->generateUrl('app_admin_plan_board', ['id' => $board->getId()]) . '#task-' . $task->getId()]);
+        }
+        return $this->redirectToBoard($board, $task);
+    }
+
+    private function redirectToBoard(Board $board, Task $task): Response
+    {
+        return $this->redirect($this->generateUrl('app_admin_plan_board', ['id' => $board->getId()]) . '#task-' . $task->getId());
+    }
+}

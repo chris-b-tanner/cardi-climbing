@@ -1,0 +1,100 @@
+{#
+  The task create/edit modal shared by the plan views. Any link with data-task-modal="Title"
+  opens its href's form here; saving posts in the background and reloads the view at #task-N.
+#}
+<style>
+  .plan-modal .pos-modal__box { width: min(760px, calc(100vw - 2rem)); padding: 1.25rem 1.5rem; }
+  .plan-modal .card { box-shadow: none; }
+  .plan-modal__loading { color: var(--muted); font-size: 0.9rem; padding: 1rem 0; }
+</style>
+
+{# Task create/edit opens here; the form is fetched from the same URLs the full pages use. #}
+<div id="task-modal" class="pos-modal plan-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="task-modal-title">
+  <div class="pos-modal__backdrop" data-modal-close></div>
+  <div class="pos-modal__box">
+    <div class="pos-modal__header">
+      <strong id="task-modal-title">Task</strong>
+      <button type="button" class="btn btn--ghost btn--sm" data-modal-close aria-label="Close">✕</button>
+    </div>
+    <div id="task-modal-body"></div>
+  </div>
+</div>
+{{ include('admin/plan/_task_form_assets.html.twig') }}
+<script>
+  (function () {
+    // ── Task modal: "+ Task" and "Edit" open the form here instead of on its own page. ──
+    const modal = document.getElementById('task-modal');
+    const modalBody = document.getElementById('task-modal-body');
+    const modalTitle = document.getElementById('task-modal-title');
+    let lastTrigger = null;
+
+    function closeModal() {
+      modal.style.display = 'none';
+      modalBody.innerHTML = '';
+      document.body.style.overflow = '';
+      if (lastTrigger) lastTrigger.focus();
+    }
+
+    function showForm(html) {
+      modalBody.innerHTML = html;
+      initTaskForm(modalBody);
+      const first = modalBody.querySelector('.flash--error') ? modalBody.querySelector('.flash--error') : modalBody.querySelector('#title');
+      if (first && first.id === 'title') first.focus();
+      modalBody.scrollTop = 0;
+      modal.querySelector('.pos-modal__box').scrollTop = 0;
+    }
+
+    function openModal(url, title, trigger) {
+      lastTrigger = trigger;
+      modalTitle.textContent = title;
+      modalBody.innerHTML = '<p class="plan-modal__loading">Loading…</p>';
+      modal.style.display = '';
+      document.body.style.overflow = 'hidden';
+      fetch(url, {headers: {'X-Requested-With': 'XMLHttpRequest'}})
+        .then(function (r) { if (!r.ok) throw r; return r.text(); })
+        .then(showForm)
+        .catch(function () { window.location.href = url; });  // fall back to the full page
+    }
+
+    document.addEventListener('click', function (e) {
+      const trigger = e.target.closest('[data-task-modal]');
+      if (trigger) {
+        e.preventDefault();
+        openModal(trigger.href, trigger.dataset.taskModal, trigger);
+        return;
+      }
+      if (e.target.closest('#task-modal [data-modal-close]')) {
+        e.preventDefault();
+        closeModal();
+      }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && modal.style.display !== 'none') closeModal();
+    });
+
+    // Saving posts in the background: errors come back as the form again, success as where to go.
+    modal.addEventListener('submit', function (e) {
+      const form = e.target.closest('[data-task-form]');
+      if (!form) return;  // e.g. the delete form submits normally
+      e.preventDefault();
+      const button = form.querySelector('[type="submit"]');
+      if (button) { button.disabled = true; button.textContent = 'Saving…'; }
+      fetch(form.action, {method: 'POST', body: new FormData(form), headers: {'X-Requested-With': 'XMLHttpRequest'}})
+        .then(function (r) {
+          const type = r.headers.get('Content-Type') || '';
+          return type.includes('application/json') ? r.json().then(function (data) { return {data: data}; }) : r.text().then(function (html) { return {html: html}; });
+        })
+        .then(function (result) {
+          if (result.data && result.data.redirect) {
+            // Back to this view as it was (same filters), with the saved task picked out.
+            const hash = result.data.redirect.split('#')[1];
+            window.location.hash = hash;
+            window.location.reload();
+          } else {
+            showForm(result.html);
+          }
+        })
+        .catch(function () { form.submit(); });
+    });
+  })();
+</script>

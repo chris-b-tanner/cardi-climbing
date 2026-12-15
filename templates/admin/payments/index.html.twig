@@ -1,15 +1,15 @@
 {% extends 'admin/base.html.twig' %}
-{% block title %}Payments{% endblock %}
+{% block title %}Receipts{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <h1>Payments</h1>
+  <h1>Receipts</h1>
   <a href="#" id="export-link" class="btn btn--ghost btn--sm">Export CSV</a>
 </div>
 
 <div class="filter-form">
   <input type="search" id="search-q" placeholder="Search…" style="flex:0 0 11rem;"
-         value="{{ currentQuery }}" aria-label="Search payments" autocomplete="off">
+         value="{{ currentQuery }}" aria-label="Search receipts" autocomplete="off">
   <select id="search-status" aria-label="Filter by status">
     <option value="">All statuses</option>
     <option value="pending"{{ currentStatus == 'pending' ? ' selected' : '' }}>Pending</option>

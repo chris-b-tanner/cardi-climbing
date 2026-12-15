@@ -1,0 +1,158 @@
+{#
+  The task form itself (AdminPlanController::taskNew/taskEdit), shared by the full page
+  (task_form.html.twig) and the board's modal, which loads it on its own. After a validation error
+  the fields re-fill from what was submitted. One tag per task for now, though the model allows more.
+  Its behaviour (the dependency filter) is in _task_form_assets.html.twig: initTaskForm().
+#}
+{% set isNew = task.id is null %}
+{% set posted = app.request.isMethod('POST') %}
+{% set r = app.request.request %}
+{% set f = posted ? {
+  title: r.get('title'),
+  description: r.get('description'),
+  milestone: r.get('milestone')|default(0) + 0,
+  stream: r.get('stream')|default(0) + 0,
+  tag: r.get('tag')|default(0) + 0,
+  startDate: r.get('startDate'),
+  dueDate: r.get('dueDate'),
+  status: r.get('status'),
+  assignee: r.get('assignee')|default(0) + 0,
+  dependsOn: r.all('dependsOn')|map(id => id + 0),
+} : {
+  title: task.title,
+  description: task.description,
+  milestone: task.milestone ? task.milestone.id : 0,
+  stream: task.stream ? task.stream.id : 0,
+  tag: task.tag ? task.tag.id : 0,
+  startDate: task.startDate ? task.startDate|date('Y-m-d') : '',
+  dueDate: task.dueDate ? task.dueDate|date('Y-m-d') : '',
+  status: task.status,
+  assignee: task.assignee ? task.assignee.id : 0,
+  dependsOn: task.dependsOn|map(t => t.id),
+} %}
+
+{% if error %}<div class="flash flash--error">{{ error }}</div>{% endif %}
+
+<form method="post" action="{{ isNew ? path('app_admin_plan_task_new', {id: board.id}) : path('app_admin_plan_task_edit', {id: task.id}) }}" novalidate data-task-form>
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token(isNew ? 'plan_task_new_' ~ board.id : 'plan_task_edit_' ~ task.id) }}">
+
+  <div class="card">
+    <div class="form-group">
+      <label for="title">Title</label>
+      <input type="text" id="title" name="title" class="form-control" maxlength="255" value="{{ f.title }}" required autocomplete="off"{{ isNew ? ' autofocus' : '' }}>
+    </div>
+    <div class="form-group">
+      <label for="description">Description</label>
+      <textarea id="description" name="description" class="form-control" rows="3">{{ f.description }}</textarea>
+    </div>
+
+    <div class="detail-grid">
+      <div class="form-group">
+        <label for="milestone">Milestone</label>
+        <select id="milestone" name="milestone" class="form-control">
+          <option value="">Unscheduled</option>
+          {% for m in board.milestones %}
+            <option value="{{ m.id }}"{{ f.milestone == m.id ? ' selected' : '' }}>{{ m.title }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="stream">Stream</label>
+        <select id="stream" name="stream" class="form-control">
+          <option value="">No stream</option>
+          {% for s in board.streams %}<option value="{{ s.id }}"{{ f.stream == s.id ? ' selected' : '' }}>{{ s.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="tag">Tag</label>
+        <select id="tag" name="tag" class="form-control">
+          <option value="">No tag</option>
+          {% for t in board.tags %}<option value="{{ t.id }}"{{ f.tag == t.id ? ' selected' : '' }}>{{ t.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="status">Status</label>
+        <select id="status" name="status" class="form-control">
+          {% for value, label in constant('App\\Entity\\Task::STATUSES') %}
+            <option value="{{ value }}"{{ f.status == value ? ' selected' : '' }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="startDate">Start <span style="text-transform:none;font-weight:400;">(optional)</span></label>
+        <input type="date" id="startDate" name="startDate" class="form-control" value="{{ f.startDate }}">
+      </div>
+      <div class="form-group">
+        <label for="dueDate">Deadline</label>
+        <input type="date" id="dueDate" name="dueDate" class="form-control" value="{{ f.dueDate }}">
+      </div>
+      <div class="form-group">
+        <label for="assignee">Assigned to</label>
+        <select id="assignee" name="assignee" class="form-control">
+          <option value="">Nobody yet</option>
+          {% for u in team %}<option value="{{ u.id }}"{{ f.assignee == u.id ? ' selected' : '' }}>{{ u.displayName ?: u.email }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="form-group">
+      <label>Depends on</label>
+      <p class="form-hint" style="margin:0 0 0.5rem;">This task shows as waiting until these are done.</p>
+      {% if candidates is empty %}
+        <p class="form-hint">No other tasks on this plan yet.</p>
+      {% else %}
+        <div class="dep-picker">
+          <input type="search" class="form-control dep-picker__search" placeholder="Filter tasks…" aria-label="Filter tasks" data-dep-filter autocomplete="off">
+          <div class="dep-picker__list" data-dep-list>
+            {% for m in board.milestones.toArray|merge([null]) %}
+              {% set inGroup = candidates|filter(t => (t.milestone ? t.milestone.id : 0) == (m ? m.id : 0)) %}
+              {% if inGroup is not empty %}
+                <div class="dep-picker__group">{{ m ? m.title : 'Unscheduled' }}</div>
+                {% for t in inGroup %}
+                  <label class="{{ t.done ? 'is-done' : '' }}" data-title="{{ t.title|lower }}">
+                    <input type="checkbox" name="dependsOn[]" value="{{ t.id }}"{{ t.id in f.dependsOn ? ' checked' : '' }}>
+                    <span>{{ t.title }}</span>
+                    <small>{{ t.stream ? t.stream.name : '' }}{{ t.dueDate ? ' · ' ~ t.dueDate|date('j M') : '' }}</small>
+                  </label>
+                {% endfor %}
+              {% endif %}
+            {% endfor %}
+            <p class="dep-picker__none" data-dep-none hidden>No tasks match.</p>
+          </div>
+          <div class="dep-picker__chosen" data-dep-chosen></div>
+        </div>
+      {% endif %}
+      {% if not isNew and task.dependents|length %}
+        <p class="form-hint">Waiting on this task: {% for d in task.dependents %}{{ d.title }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+      {% endif %}
+    </div>
+
+    <fieldset class="form-group people-picker" style="margin-bottom:0;">
+      <legend>Linked people</legend>
+      <p class="form-hint" style="margin:0 0 0.5rem;">Other team members involved, beyond whoever it's assigned to.</p>
+      <div class="people-picker__list">
+        {% for u in team %}
+          <label class="people-picker__item">
+            <input type="checkbox" name="contacts[]" value="{{ u.id }}"{{ u.id in contactIds ? ' checked' : '' }}>
+            {{ u.displayName ?: u.email }}
+          </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+  </div>
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn--teal">{{ isNew ? 'Add task' : 'Save task' }}</button>
+    <a href="{{ path('app_admin_plan_board', {id: board.id}) }}{{ isNew ? '' : '#task-' ~ task.id }}" class="btn btn--ghost" data-modal-close>Cancel</a>
+  </div>
+</form>
+
+{% if not isNew %}
+  <form method="post" action="{{ path('app_admin_plan_task_delete', {id: task.id}) }}" style="margin-top:2rem;"
+        onsubmit="return confirm('Delete this task? Anything waiting on it stops waiting. This can\'t be undone.');">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token('plan_task_delete_' ~ task.id) }}">
+    <button type="submit" class="btn btn--ghost btn--sm" style="color:var(--red);border-color:var(--red);"><i class="bi bi-trash"></i> Delete task</button>
+  </form>
+{% endif %}
