@@ -154,10 +154,20 @@ class AdminPlanController extends AbstractController
             ], $rows)];
         }
 
+        // Mondays, for the week lines and labels shown when zoomed in to weeks.
+        $weeks = [];
+        for ($d = $rangeStart->modify('monday this week'); $d <= $rangeEnd; $d = $d->modify('+7 days')) {
+            if ($d >= $rangeStart) {
+                $weeks[] = ['offset' => $offset($d), 'label' => $d->format('j M')];
+            }
+        }
+
         return $this->render('admin/plan/gantt.html.twig', $filters + [
             'board'  => $board,
             'groups' => $groups,
             'months' => $months,
+            'weeks'  => $weeks,
+            'rangeStart' => $rangeStart,
             'phases' => $phases,
             'days'   => $days,
             'todayOffset' => $today >= $rangeStart && $today <= $rangeEnd ? $offset($today) : null,
@@ -428,6 +438,36 @@ class AdminPlanController extends AbstractController
             $milestone?->getTitle() ?? 'Unscheduled', $stream?->getName() ?? 'No stream'));
 
         return $this->json(['moved' => true]);
+    }
+
+    /**
+     * Dragging a bar on the Gantt: sets the task's start date and deadline (either may be blank).
+     * Only the dates change. Uses the same per-board token as the board's drag and drop. Answers
+     * with JSON only — the Gantt updates the bar where it is rather than reloading.
+     */
+    #[Route('/tasks/{id}/dates', name: 'app_admin_plan_task_dates', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function taskDates(Request $request, Task $task, EntityManagerInterface $em): JsonResponse
+    {
+        $board = $task->getBoard();
+        if (!$board || !$this->isCsrfTokenValid('plan_task_move_' . $board->getId(), $request->request->get('_csrf_token'))) {
+            return $this->json(['error' => 'Access denied.'], 403);
+        }
+
+        $start = $this->parseDate($request->request->get('startDate', ''));
+        $due   = $this->parseDate($request->request->get('dueDate', ''));
+        if ($start === false || $due === false) {
+            return $this->json(['error' => 'Those dates aren\'t valid.'], 422);
+        }
+        if ($start && $due && $start > $due) {
+            return $this->json(['error' => 'The start would be after the deadline.'], 422);
+        }
+
+        $task->setStartDate($start)->setDueDate($due);
+        $em->flush();
+
+        // No flash: the Gantt updates the bar in place and confirms there, without reloading.
+        return $this->json(['ok' => true, 'message' => sprintf('"%s": %s%s', $task->getTitle(),
+            $start ? $start->format('j M') . ' – ' : '', $due ? 'due ' . $due->format('j M Y') : 'no deadline')]);
     }
 
     /** The card's "Mark done" / "Reopen" button. */

@@ -33,8 +33,36 @@
   .gantt__head { position: sticky; top: 0; z-index: 6; display: flex; background: #fff; border-bottom: 1px solid var(--border); }
   .gantt__corner { position: sticky; left: 0; z-index: 7; flex: 0 0 var(--label-w); background: #fff; border-right: 1px solid var(--border); padding: 0.5rem 0.75rem; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); display: flex; align-items: flex-end; }
   .gantt__scale { position: relative; flex: 0 0 calc(var(--day) * var(--days)); height: 52px; }
+  .gantt.is-weeks .gantt__scale { height: 70px; }
+  .gantt__week { display: none; position: absolute; top: 50px; height: 18px; padding-left: 3px; border-left: 1px solid var(--border); font-size: 0.62rem; color: var(--muted); white-space: nowrap; }
+  .gantt.is-weeks .gantt__week { display: block; }
+  .gantt__weekline { display: none; position: absolute; top: 0; bottom: 0; border-left: 1px solid #e2e8f0; }
+  .gantt.is-weeks .gantt__weekline { display: block; }
+  /* Weeks view: a faint line per day, so a drag can be judged to the day. */
+  .gantt.is-weeks .gantt__overlay { background-image: repeating-linear-gradient(to right, transparent 0 calc(var(--day) - 1px), #f1f5f9 calc(var(--day) - 1px) var(--day)); }
+
+  /* Dragging bars: the middle moves the task, the ends change start or deadline. */
+  .gantt__bar { cursor: grab; touch-action: none; user-select: none; }
+  .gantt__bar.is-dragging { cursor: grabbing; outline: 2px solid var(--black); outline-offset: 1px; opacity: 0.85; z-index: 5; }
+  .gantt__handle { position: absolute; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
+  .gantt__handle--start { left: -2px; border-radius: 4px 0 0 4px; }
+  .gantt__handle--end { right: -2px; border-radius: 0 4px 4px 0; }
+  .gantt__bar:hover .gantt__handle { background: rgba(0,0,0,0.18); }
+  .gantt__bar.is-short .gantt__handle { display: none; }
+  .gantt-toast {
+    position: fixed; z-index: 70; left: 50%; bottom: 1.5rem; transform: translateX(-50%);
+    background: var(--black); color: #fff; font-size: 0.82rem; padding: 0.5rem 0.9rem; border-radius: 6px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.2); transition: opacity 0.3s; max-width: calc(100vw - 2rem);
+  }
+  .gantt-toast.is-error { background: var(--red); }
+  .gantt-toast.is-hiding { opacity: 0; }
+  .gantt__bar.is-saving { opacity: 0.6; }
+  .gantt-drag-label {
+    position: fixed; z-index: 70; pointer-events: none; transform: translate(-50%, -130%);
+    background: var(--black); color: #fff; font-size: 0.72rem; font-weight: 600; padding: 0.2rem 0.45rem; border-radius: 4px; white-space: nowrap;
+  }
   .gantt__month { position: absolute; top: 0; height: 22px; border-left: 1px solid var(--border); padding: 0.25rem 0.4rem; font-size: 0.72rem; font-weight: 600; color: var(--black); white-space: nowrap; overflow: hidden; }
-  .gantt__phase { position: absolute; top: 26px; height: 22px; border-radius: 4px; padding: 0.2rem 0.4rem; font-size: 0.68rem; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gantt__phase { position: absolute; top: 26px; height: 22px; border-radius: 4px; padding: 0.2rem 0.4rem; text-align: right; font-size: 0.68rem; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* Body rows */
   .gantt__body { position: relative; }
@@ -102,13 +130,15 @@
   <div class="gantt-scroll"><p class="gantt-empty">No tasks match these filters.</p></div>
 {% else %}
 <div class="gantt-scroll" id="gantt-scroll">
-  <div class="gantt" id="gantt" style="--day: 6px; --days: {{ days }};">
+  <div class="gantt" id="gantt" style="--day: 6px; --days: {{ days }};"
+       data-range-start="{{ rangeStart|date('Y-m-d') }}" data-today="{{ today|date('Y-m-d') }}" data-dates-token="{{ csrf_token('plan_task_move_' ~ board.id) }}">
     <div class="gantt__head">
       <div class="gantt__corner">Task</div>
       <div class="gantt__scale">
         {% for m in months %}
           <div class="gantt__month" style="left: calc(var(--day) * {{ m.offset }}); width: calc(var(--day) * {{ m.days }});">{{ m.label }}</div>
         {% endfor %}
+        {% for w in weeks %}<div class="gantt__week" style="left: calc(var(--day) * {{ w.offset }});">{{ w.label }}</div>{% endfor %}
         {% for p in phases %}
           {% set from = p.start ?? (loop.first ? 0 : phases[loop.index0 - 1].end) %}
           <div class="gantt__phase" title="{{ p.milestone.title }} · due {{ p.milestone.endDate|date('j M Y') }}"
@@ -122,6 +152,7 @@
     <div class="gantt__body" id="gantt-body">
       <div class="gantt__overlay">
         {% for m in months %}<div class="gantt__monthline" style="left: calc(var(--day) * {{ m.offset }});"></div>{% endfor %}
+        {% for w in weeks %}<div class="gantt__weekline" style="left: calc(var(--day) * {{ w.offset }});"></div>{% endfor %}
         {% for p in phases %}
           <div class="gantt__line" style="left: calc(var(--day) * {{ p.end }}); --line: {{ p.milestone.color ?: 'var(--teal)' }};" title="End of {{ p.milestone.title }}"></div>
         {% endfor %}
@@ -154,12 +185,15 @@
             </div>
             <div class="gantt__track">
               {% if row.offset is not null %}
-                <a href="{{ editUrl }}" data-task-modal="Edit task"
+                <a href="{{ editUrl }}" data-task-modal="Edit task" draggable="false"
+                   data-dates-url="{{ path('app_admin_plan_task_dates', {id: task.id}) }}"
+                   data-start="{{ task.startDate ? task.startDate|date('Y-m-d') : '' }}" data-due="{{ task.dueDate ? task.dueDate|date('Y-m-d') : '' }}"
+                   data-offset="{{ row.offset }}" data-length="{{ row.length }}"
                    class="gantt__bar{{ row.estimated ? ' is-estimated' : '' }}{{ task.done ? ' is-done' : '' }}{{ overdue ? ' is-overdue' : '' }}{{ task.blocked ? ' is-blocked' : '' }}"
                    style="left: calc(var(--day) * {{ row.offset }}); width: calc(var(--day) * {{ row.length }}); --bar: {{ g.stream and g.stream.color ? g.stream.color : '#64748b' }};"
                    data-id="{{ task.id }}" data-deps="{{ task.dependsOn|map(d => d.id)|join(',') }}" data-done="{{ task.done ? 1 : 0 }}"
                    title="{{ task.title }} · {{ row.start|date('j M') }}{{ row.estimated ? ' (estimated)' : '' }} – {{ row.end|date('j M Y') }}{{ task.blocked ? ' · waiting on another task' : '' }}{{ task.done ? ' · done' : '' }}"
-                   aria-label="{{ task.title }}, {{ row.start|date('j M') }} to {{ row.end|date('j M Y') }}">{% if task.blocked %}<i class="bi bi-lock-fill gantt__lock" aria-hidden="true"></i>{% endif %}</a>
+                   aria-label="{{ task.title }}, {{ row.start|date('j M') }} to {{ row.end|date('j M Y') }}"><span class="gantt__handle gantt__handle--start" data-handle="start" title="Drag to change the start"></span><span class="gantt__handle gantt__handle--end" data-handle="end" title="Drag to change the deadline"></span>{% if task.blocked %}<i class="bi bi-lock-fill gantt__lock" aria-hidden="true"></i>{% endif %}</a>
               {% else %}
                 <span class="gantt__nodate">No dates</span>
               {% endif %}
@@ -217,6 +251,8 @@
     const zoomButtons = document.querySelectorAll('[data-zoom]');
     function setZoom(px) {
       gantt.style.setProperty('--day', px + 'px');
+      gantt.classList.toggle('is-weeks', px >= 14);
+      markShortBars();
       zoomButtons.forEach(function (b) { b.classList.toggle('is-active', b.dataset.zoom === String(px)); });
       try { localStorage.setItem('planGanttZoom', px); } catch (e) {}
       drawArrows();
@@ -233,6 +269,160 @@
     try {
       if (localStorage.getItem('planGanttArrows') === '0') { arrowsToggle.checked = false; scroll.classList.add('hide-arrows'); }
     } catch (e) {}
+
+    // ── Dragging bars ──
+    // Columns are days (--day px each). The middle of a bar moves the whole bar — both ends shift by
+    // the same days (a striped, estimated start becomes a real one where it lands; a one-day bar with
+    // no start of its own just gets its deadline moved). The ends change the start or the deadline
+    // alone. A click without movement still opens the edit form.
+    const DAY_MS = 86400000;
+    const rangeStart = Date.parse(gantt.dataset.rangeStart + 'T00:00:00Z');
+    const toDate = function (offset) { return new Date(rangeStart + offset * DAY_MS).toISOString().slice(0, 10); };
+    const nice = function (iso) { return new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'}); };
+    const dayPx = function () { return parseFloat(getComputedStyle(gantt).getPropertyValue('--day')) || 6; };
+    const offsetOf = function (iso) { return Math.round((Date.parse(iso + 'T00:00:00Z') - rangeStart) / DAY_MS); };
+
+    function markShortBars() {
+      // Too narrow for separate ends to be grabbed: the whole bar just moves.
+      body.querySelectorAll('.gantt__bar').forEach(function (bar) {
+        bar.classList.toggle('is-short', parseInt(bar.dataset.length, 10) * dayPx() < 18);
+      });
+    }
+
+    let drag = null, suppressClick = false, label = null;
+
+    body.addEventListener('pointerdown', function (e) {
+      const bar = e.target.closest('.gantt__bar');
+      if (!bar || e.button !== 0) return;
+      const offset = parseInt(bar.dataset.offset, 10), length = parseInt(bar.dataset.length, 10);
+      const handle = e.target.closest('[data-handle]');
+      drag = {
+        bar: bar, x: e.clientX, moved: false, pointer: e.pointerId,
+        mode: handle && !bar.classList.contains('is-short') ? handle.dataset.handle : 'move',
+        hasStart: bar.dataset.start !== '', hasDue: bar.dataset.due !== '',
+        offset: offset, end: offset + length - 1, newOffset: offset, newEnd: offset + length - 1,
+      };
+      // Whether moving the bar should save a start date too: yes if it has one, or if it's an
+      // estimated multi-day bar; a one-day bar with no start of its own keeps just a deadline.
+      drag.saveStart = drag.hasStart || length > 1;
+    });
+
+    window.addEventListener('pointermove', function (e) {
+      if (!drag) return;
+      const dx = e.clientX - drag.x;
+      if (!drag.moved && Math.abs(dx) < 4) return;
+      if (!drag.moved) {
+        drag.moved = true;
+        drag.bar.classList.add('is-dragging');
+        drag.bar.setPointerCapture && drag.bar.setPointerCapture(drag.pointer);
+        label = document.createElement('div');
+        label.className = 'gantt-drag-label';
+        document.body.append(label);
+      }
+      const d = Math.round(dx / dayPx());
+      let start = drag.offset, end = drag.end;
+      if (drag.mode === 'start') {
+        start = Math.min(drag.offset + d, drag.end);
+      } else if (drag.mode === 'end') {
+        end = Math.max(drag.end + d, drag.offset);
+      } else {
+        start += d; end += d;                       // the whole bar moves
+      }
+      drag.newOffset = start; drag.newEnd = end;
+      drag.bar.style.left = 'calc(var(--day) * ' + start + ')';
+      drag.bar.style.width = 'calc(var(--day) * ' + (end - start + 1) + ')';
+      const startLabel = drag.mode === 'move' ? (drag.saveStart ? nice(toDate(start)) + ' – ' : '') : (drag.hasStart ? nice(toDate(start)) + ' – ' : '');
+      label.textContent = (drag.mode === 'start' ? 'Start ' + nice(toDate(start)) : startLabel + 'due ' + nice(toDate(end)));
+      label.style.left = e.clientX + 'px';
+      label.style.top = e.clientY + 'px';
+    });
+
+    window.addEventListener('pointerup', function () {
+      if (!drag) return;
+      const done = drag; drag = null;
+      if (label) { label.remove(); label = null; }
+      if (!done.moved) return;                      // a click: let it open the form
+      suppressClick = true;
+      if (done.newOffset === done.offset && done.newEnd === done.end) {
+        done.bar.classList.remove('is-dragging');
+        return;
+      }
+
+      // Work out the dates to save. Only what was dragged changes; a start that was only estimated
+      // stays unset unless its end was the one dragged.
+      let start = done.bar.dataset.start, due = done.bar.dataset.due;
+      if (done.mode === 'start') {
+        start = toDate(done.newOffset);
+      } else if (done.mode === 'end') {
+        due = toDate(done.newEnd);
+        if (!done.hasDue && done.hasStart && offsetOf(start) > done.newEnd) start = due;
+      } else {
+        // Moved whole: shift whichever dates it has (and give an estimated bar a real start).
+        if (done.hasDue) due = toDate(done.newEnd);
+        if (done.saveStart) start = toDate(done.newOffset);
+      }
+
+      const bar = done.bar;
+      const form = new FormData();
+      form.append('_csrf_token', gantt.dataset.datesToken);
+      form.append('startDate', start);
+      form.append('dueDate', due);
+      bar.classList.add('is-saving');
+      fetch(bar.dataset.datesUrl, {method: 'POST', body: form, headers: {'X-Requested-With': 'XMLHttpRequest'}})
+        .then(function (r) { return r.json().then(function (data) { if (!r.ok) throw new Error(data.error || 'Save failed'); return data; }); })
+        .then(function (data) {
+          // Saved: keep the bar where it was dropped and bring its details up to date — no reload,
+          // so it can't jump to another part of the chart.
+          updateBar(bar, start, due, done.newOffset, done.newEnd);
+          toast(data.message || 'Saved');
+        })
+        .catch(function (err) {
+          // Put it back where it was.
+          bar.style.left = 'calc(var(--day) * ' + done.offset + ')';
+          bar.style.width = 'calc(var(--day) * ' + (done.end - done.offset + 1) + ')';
+          toast('Couldn\'t change the dates: ' + err.message, true);
+        })
+        .finally(function () { bar.classList.remove('is-saving', 'is-dragging'); drawArrows(); });
+    });
+
+    // Brings a bar, and its row's deadline, in line with newly saved dates.
+    function updateBar(bar, start, due, offset, end) {
+      bar.dataset.start = start;
+      bar.dataset.due = due;
+      bar.dataset.offset = offset;
+      bar.dataset.length = end - offset + 1;
+      if (start) bar.classList.remove('is-estimated');      // it has a real start now
+      const overdue = due && bar.dataset.done !== '1' && due < gantt.dataset.today;
+      bar.classList.toggle('is-overdue', !!overdue);
+      const row = bar.closest('.gantt__row');
+      const title = row.querySelector('.gantt__title').textContent;
+      const span = (start || bar.classList.contains('is-estimated') ? nice(toDate(offset)) + (bar.classList.contains('is-estimated') ? ' (estimated)' : '') + ' – ' : '') + (due ? nice(due) : 'no deadline');
+      bar.title = title + ' · ' + span;
+      bar.setAttribute('aria-label', title + ', ' + span);
+      const dueCell = row.querySelector('.gantt__due');
+      if (dueCell) {
+        dueCell.textContent = due ? nice(due) : '';
+        dueCell.classList.toggle('is-overdue', !!overdue);
+      }
+      markShortBars();
+    }
+
+    let toastTimer;
+    function toast(text, isError) {
+      let el = document.querySelector('.gantt-toast');
+      if (!el) { el = document.createElement('div'); el.className = 'gantt-toast'; el.setAttribute('role', 'status'); document.body.append(el); }
+      el.textContent = text;
+      el.classList.toggle('is-error', !!isError);
+      el.classList.remove('is-hiding');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { el.classList.add('is-hiding'); setTimeout(function () { el.remove(); }, 300); }, isError ? 5000 : 2500);
+    }
+
+    // After a drag, swallow the click that follows so the edit form doesn't open.
+    window.addEventListener('click', function (e) {
+      if (suppressClick && e.target.closest('.gantt__bar')) { e.preventDefault(); e.stopImmediatePropagation(); }
+      suppressClick = false;
+    }, true);
 
     setZoom(saved);
     window.addEventListener('resize', drawArrows);
