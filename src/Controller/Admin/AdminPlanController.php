@@ -674,6 +674,35 @@ class AdminPlanController extends AbstractController
             $contacts[] = $team[(int) $id];
         }
 
+        // A new task saved without a deadline takes its milestone's (unless it starts after that).
+        $defaultedDue = false;
+        if (!$task->getId() && !$due && $milestone?->getEndDate() && (!$start || $start <= $milestone->getEndDate())) {
+            $due = $milestone->getEndDate();
+            $defaultedDue = true;
+        }
+
+        // Newly linked dependencies due after this task's deadline would leave it unable to finish on
+        // time (the board's red "fault"), so the deadline slips to the latest of them. Links that were
+        // already there are left alone — this happens only when linking.
+        $slippedTo = null;
+        if ($due) {
+            foreach ($dependsOn as $other) {
+                $isNew = !$task->getDependsOn()->contains($other);
+                if ($isNew && $other->getDueDate() && $other->getDueDate() > $due && (!$slippedTo || $other->getDueDate() > $slippedTo->getDueDate())) {
+                    $slippedTo = $other;
+                }
+            }
+            if ($slippedTo) {
+                $this->addFlash('success', sprintf('Deadline moved from %s to %s to match "%s", which it now depends on.',
+                    $due->format('j M Y'), $slippedTo->getDueDate()->format('j M Y'), $slippedTo->getTitle()));
+                $due = $slippedTo->getDueDate();
+            }
+        }
+
+        if ($defaultedDue && !$slippedTo) {
+            $this->addFlash('success', sprintf('No deadline given, so it\'s due %s, the end of %s.', $due->format('j M Y'), $milestone->getTitle()));
+        }
+
         // All valid — apply. Status and assignee aren't on this form: they're changed with the
         // status menu and the Assign modal (taskStatus(), taskAssign()), so a new task starts as
         // "To do" for nobody and an edit leaves both as they are.
