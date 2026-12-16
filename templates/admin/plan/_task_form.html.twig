@@ -87,14 +87,16 @@
     </div>
   </div>
 
-  {# Cost lines in GBP. Each has a code (e.g. "NL") for grouping spend by where it could be
-     funded from; codes already used anywhere are suggested. Rows are added and removed client-side
+  {# Cost lines in GBP. Each has a code (e.g. "NL") for where it could be funded from and a type
+     (e.g. "EQUIP") for what kind of spend it is — two ways to group the budget. Codes and types
+     already used anywhere are suggested. Rows are added and removed client-side
      (initTaskForm); a row left wholly blank is ignored on save. #}
   {% macro cost_row(index, row) %}
     <div class="cost-row" data-cost-row>
       <input type="hidden" name="costs[{{ index }}][id]" value="{{ row.id ?? '' }}">
       <input type="text" name="costs[{{ index }}][description]" class="form-control" maxlength="255" placeholder="What it's for" aria-label="Cost description" value="{{ row.description ?? '' }}" autocomplete="off">
-      <input type="text" name="costs[{{ index }}][source]" class="form-control cost-row__source" maxlength="20" placeholder="Code" aria-label="Funding code" value="{{ row.source ?? '' }}" list="cost-sources" autocomplete="off" data-cost-source>
+      <input type="text" name="costs[{{ index }}][source]" class="form-control cost-row__code" maxlength="20" placeholder="Code" aria-label="Funding code" value="{{ row.source ?? '' }}" list="cost-sources" autocomplete="off" data-cost-upper>
+      <input type="text" name="costs[{{ index }}][type]" class="form-control cost-row__code" maxlength="20" placeholder="Type" aria-label="Cost type" value="{{ row.type ?? '' }}" list="cost-types" autocomplete="off" data-cost-upper>
       <span class="cost-row__amount">
         <span aria-hidden="true">£</span>
         <input type="text" name="costs[{{ index }}][amount]" class="form-control" inputmode="decimal" placeholder="0.00" aria-label="Amount in pounds" value="{{ row.amount ?? '' }}" autocomplete="off" data-cost-amount>
@@ -112,12 +114,13 @@
       <span class="form-section__count" data-cost-total>None</span>
     </summary>
     <div class="form-section__body">
-      <p class="form-hint" style="margin:0 0 0.5rem;">Amounts in £. The code (e.g. NL) says where it could be funded from.</p>
+      <p class="form-hint" style="margin:0 0 0.5rem;">Amounts in £. The code (e.g. NL) says where it could be funded from; the type (e.g. EQUIP) what kind of spend it is.</p>
       <div class="costs__list" data-cost-list data-next-index="{{ costRows|length }}">
         {% for row in costRows %}{{ _self.cost_row(loop.index0, row) }}{% endfor %}
       </div>
       <template data-cost-template>{{ _self.cost_row('__i__', {}) }}</template>
       <datalist id="cost-sources">{% for s in costSources %}<option value="{{ s }}">{% endfor %}</datalist>
+      <datalist id="cost-types">{% for t in costTypes %}<option value="{{ t }}">{% endfor %}</datalist>
       <button type="button" class="btn btn--ghost btn--sm" data-cost-add><i class="bi bi-plus-lg"></i> Add cost</button>
     </div>
   </details>

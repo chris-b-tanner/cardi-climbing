@@ -32,7 +32,7 @@
           {% set a = task.assignee %}
           <span class="plan-card__who" title="Assigned to {{ a.displayName ?: a.email }}">{{ a.shortName }}</span>
         {% endif %}
-        {% if task.costs|length %}<span class="plan-card__cost" title="Costs: {{ task.costs|map(c => '£' ~ c.amount|number_format(2, '.', ',') ~ (c.source ? ' ' ~ c.source : ''))|join(', ') }}">£{{ task.costTotal|number_format(0, '.', ',') }}</span>{% endif %}
+        {% if task.costs|length %}<span class="plan-card__cost" title="Costs: {{ task.costs|map(c => '£' ~ c.amount|number_format(2, '.', ',') ~ (c.source ? ' ' ~ c.source : '') ~ (c.type ? ' ' ~ c.type : ''))|join(', ') }}">£{{ task.costTotal|number_format(0, '.', ',') }}</span>{% endif %}
       </span>
     </summary>
     <div class="plan-card__body">
@@ -62,9 +62,9 @@
           <strong>Costs</strong>
           <table class="plan-costs">
             {% for c in task.costs %}
-              <tr><td>{{ c.description ?: '—' }}</td><td class="plan-costs__src">{{ c.source }}</td><td class="plan-costs__amt">£{{ c.amount|number_format(2, '.', ',') }}</td></tr>
+              <tr><td>{{ c.description ?: '—' }}</td><td class="plan-costs__src">{{ c.source }}</td><td class="plan-costs__src">{{ c.type }}</td><td class="plan-costs__amt">£{{ c.amount|number_format(2, '.', ',') }}</td></tr>
             {% endfor %}
-            {% if task.costs|length > 1 %}<tr class="plan-costs__total"><td colspan="2">Total</td><td class="plan-costs__amt">£{{ task.costTotal|number_format(2, '.', ',') }}</td></tr>{% endif %}
+            {% if task.costs|length > 1 %}<tr class="plan-costs__total"><td colspan="3">Total</td><td class="plan-costs__amt">£{{ task.costTotal|number_format(2, '.', ',') }}</td></tr>{% endif %}
           </table>
         </div>
       {% endif %}
@@ -180,7 +180,8 @@
   .plan-card__due.is-overdue { color: var(--red, #dc2626); }
   .plan-card__count { display: inline-flex; gap: 0.1rem; align-items: center; }
   /* Far right of the meta row; when there's an assignee chip, that takes the auto margin and the cost sits just after it. */
-  .plan-card__cost { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+  /* Golden yellow pill, shaped like the assignee chip; dark text keeps it readable. */
+  .plan-card__cost { margin-left: auto; padding: 0.05rem 0.4rem; border-radius: 999px; background: #f2c230; color: #3f2d00; font-size: 0.65rem; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
   .plan-card__who + .plan-card__cost { margin-left: 0; }
   .plan-costs { width: 100%; border-collapse: collapse; font-size: 0.75rem; margin-top: 0.2rem; }
   .plan-costs td { padding: 0.1rem 0; vertical-align: top; }

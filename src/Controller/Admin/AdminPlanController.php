@@ -62,38 +62,55 @@ class AdminPlanController extends AbstractController
     }
 
     /**
-     * The plan's costs, for budgeting: totals by funding source code, a source × phase grid, and
-     * every cost line grouped by source. Every task counts, done or not — the board's filters don't
-     * apply. ?code= narrows the line list to one code ('-' for lines without one).
+     * The plan's costs, for budgeting: totals by code (where it could be funded from) and by type
+     * (what kind of spend), code × phase and code × type grids, and every cost line grouped by code.
+     * Every task counts, done or not — the board's filters don't apply. ?code= and ?type= narrow the
+     * line list ('-' for lines without one); the totals above always cover everything.
      */
     #[Route('/{id}/budget', name: 'app_admin_plan_budget', requirements: ['id' => '\d+'])]
     public function budget(Request $request, Board $board, TaskRepository $taskRepository, BoardRepository $boardRepository): Response
     {
         $costs = $taskRepository->findCostsForBoard($board);
 
-        // Everything in pence, so the sums are exact. '' is "no code"; 0 is "unscheduled".
-        $bySource = [];   // source => [pence, lines, tasks[id => true]]
-        $grid     = [];   // source => milestoneId => pence
-        $byPhase  = [];   // milestoneId => pence
-        $lines    = [];   // source => TaskCost[]
-        $total    = 0;
+        $onlyCode = $this->queryCostKey($request, 'code');
+        $onlyType = $this->queryCostKey($request, 'type');
+
+        // Everything in pence, so the sums are exact. '' is "none set"; phase 0 is "unscheduled".
+        $byCode    = [];   // code => [pence, lines, tasks[id => true]]
+        $byType    = [];   // type => [pence, lines, tasks[id => true]]
+        $codePhase = [];   // code => milestoneId => pence
+        $codeType  = [];   // code => type => pence
+        $byPhase   = [];   // milestoneId => pence
+        $lines     = [];   // code => TaskCost[] (after ?code= / ?type=)
+        $total     = 0;
+        $tally = static function (array &$totals, string $key, int $pence, int $taskId): void {
+            $totals[$key] ??= ['pence' => 0, 'lines' => 0, 'tasks' => []];
+            $totals[$key]['pence'] += $pence;
+            $totals[$key]['lines']++;
+            $totals[$key]['tasks'][$taskId] = true;
+        };
         foreach ($costs as $cost) {
             $pence  = (int) round((float) $cost->getAmount() * 100);
-            $source = $cost->getSource() ?? '';
+            $code   = $cost->getSource() ?? '';
+            $type   = $cost->getType() ?? '';
+            $taskId = $cost->getTask()->getId();
             $phase  = $cost->getTask()->getMilestone()?->getId() ?? 0;
 
-            $bySource[$source] ??= ['pence' => 0, 'lines' => 0, 'tasks' => []];
-            $bySource[$source]['pence'] += $pence;
-            $bySource[$source]['lines']++;
-            $bySource[$source]['tasks'][$cost->getTask()->getId()] = true;
-            $grid[$source][$phase] = ($grid[$source][$phase] ?? 0) + $pence;
+            $tally($byCode, $code, $pence, $taskId);
+            $tally($byType, $type, $pence, $taskId);
+            $codePhase[$code][$phase] = ($codePhase[$code][$phase] ?? 0) + $pence;
+            $codeType[$code][$type]   = ($codeType[$code][$type] ?? 0) + $pence;
             $byPhase[$phase] = ($byPhase[$phase] ?? 0) + $pence;
-            $lines[$source][] = $cost;
             $total += $pence;
+
+            if (($onlyCode === null || $onlyCode === $code) && ($onlyType === null || $onlyType === $type)) {
+                $lines[$code][] = $cost;
+            }
         }
-        // A–Z, with "no code" last.
+        // A–Z, with "none set" last.
         $order = static fn ($a, $b) => ((string) $a === '') <=> ((string) $b === '') ?: strcmp((string) $a, (string) $b);
-        uksort($bySource, $order);
+        uksort($byCode, $order);
+        uksort($byType, $order);
         uksort($lines, $order);
 
         // Phases in board order, plus "Unscheduled" if anything costed sits there.
@@ -105,20 +122,30 @@ class AdminPlanController extends AbstractController
             $phases[0] = null;
         }
 
-        $only = $request->query->get('code');
-        $only = is_string($only) && $only !== '' ? ($only === '-' ? '' : strtoupper($only)) : null;
-
         return $this->render('admin/plan/budget.html.twig', [
             'board'     => $board,
             'allBoards' => $boardRepository->findBy([], ['createdAt' => 'ASC']),
-            'bySource'  => $bySource,
-            'grid'      => $grid,
+            'byCode'    => $byCode,
+            'byType'    => $byType,
+            'codePhase' => $codePhase,
+            'codeType'  => $codeType,
             'byPhase'   => $byPhase,
             'phases'    => $phases,
-            'lines'     => $only === null ? $lines : array_intersect_key($lines, [$only => true]),
-            'only'      => $only,
+            'lines'     => $lines,
+            'onlyCode'  => $onlyCode,
+            'onlyType'  => $onlyType,
             'total'     => $total,
         ]);
+    }
+
+    /** A Budget filter (?code= / ?type=): null when absent, '' for "none set" ('-'), else upper-case. */
+    private function queryCostKey(Request $request, string $name): ?string
+    {
+        $value = $request->query->get($name);
+        if (!is_string($value) || trim($value) === '') {
+            return null;
+        }
+        return $value === '-' ? '' : strtoupper(trim($value));
     }
 
     /**
@@ -780,7 +807,7 @@ class AdminPlanController extends AbstractController
         $costs = [];
         $costRows = $this->postedCostRows($request);
         foreach ($costRows as $i => $row) {
-            if ($row['amount'] === '' && $row['description'] === '' && $row['source'] === '') {
+            if ($row['amount'] === '' && $row['description'] === '' && $row['source'] === '' && $row['type'] === '') {
                 continue;
             }
             $amount = $this->parseAmount($row['amount']);
@@ -789,6 +816,9 @@ class AdminPlanController extends AbstractController
             }
             if (mb_strlen($row['source']) > 20) {
                 return sprintf('Cost line %d: keep the code short, like "NL".', $i + 1);
+            }
+            if (mb_strlen($row['type']) > 20) {
+                return sprintf('Cost line %d: keep the type short, like "EQUIP".', $i + 1);
             }
             $costs[] = $row + ['parsed' => $amount];
         }
@@ -866,6 +896,7 @@ class AdminPlanController extends AbstractController
             $cost->setAmount($row['parsed'])
                 ->setDescription(mb_substr($row['description'], 0, 255) ?: null)
                 ->setSource($row['source'])
+                ->setType($row['type'])
                 ->setPosition($position);
             $kept[] = $cost;
         }
@@ -879,9 +910,9 @@ class AdminPlanController extends AbstractController
     }
 
     /**
-     * The task form's cost rows as posted (costs[n][id|description|source|amount]), trimmed.
+     * The task form's cost rows as posted (costs[n][id|description|source|type|amount]), trimmed.
      *
-     * @return list<array{id: int, description: string, source: string, amount: string}>
+     * @return list<array{id: int, description: string, source: string, type: string, amount: string}>
      */
     private function postedCostRows(Request $request): array
     {
@@ -894,6 +925,7 @@ class AdminPlanController extends AbstractController
                 'id'          => (int) ($row['id'] ?? 0),
                 'description' => trim((string) ($row['description'] ?? '')),
                 'source'      => strtoupper(trim((string) ($row['source'] ?? ''))),
+                'type'        => strtoupper(trim((string) ($row['type'] ?? ''))),
                 'amount'      => trim((string) ($row['amount'] ?? '')),
             ];
         }
@@ -950,9 +982,10 @@ class AdminPlanController extends AbstractController
             'costRows'   => $request?->isMethod('POST')
                 ? $this->postedCostRows($request)
                 : $task->getCosts()->map(static fn (TaskCost $c) => [
-                    'id' => $c->getId(), 'description' => $c->getDescription() ?? '', 'source' => $c->getSource() ?? '', 'amount' => $c->getAmount(),
+                    'id' => $c->getId(), 'description' => $c->getDescription() ?? '', 'source' => $c->getSource() ?? '', 'type' => $c->getType() ?? '', 'amount' => $c->getAmount(),
                 ])->getValues(),
             'costSources' => $taskRepository->findCostSources(),
+            'costTypes'   => $taskRepository->findCostTypes(),
             'team'       => $userRepository->findTeam('firstName'),
         ], new Response(status: $error ? 422 : 200));
     }

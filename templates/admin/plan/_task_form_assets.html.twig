@@ -29,12 +29,12 @@
   .form-hint { font-size: 0.75rem; color: var(--muted); margin: 0.3rem 0 0; }
   .costs__list { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.5rem; }
   .costs__list:empty { display: none; }
-  .cost-row { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem 8rem auto; gap: 0.4rem; align-items: center; }
-  .cost-row__source { text-transform: uppercase; }
+  .cost-row { display: grid; grid-template-columns: minmax(0, 1fr) 6rem 6rem 7.5rem auto; gap: 0.4rem; align-items: center; }
+  .cost-row__code { text-transform: uppercase; }
   .cost-row__amount { display: flex; align-items: center; gap: 0.25rem; }
   .cost-row__amount input { text-align: right; font-variant-numeric: tabular-nums; }
   @media (max-width: 600px) {
-    .cost-row { grid-template-columns: minmax(0, 1fr) 5rem auto; }
+    .cost-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 6.5rem auto; }
     .cost-row > input[type=text]:first-of-type { grid-column: 1 / -1; }
   }
 </style>
@@ -131,7 +131,7 @@
         if (remove) { remove.closest('[data-cost-row]').remove(); updateTotal(); }
       });
       costList.addEventListener('input', function (e) {
-        if (e.target.matches('[data-cost-source]')) e.target.value = e.target.value.toUpperCase();
+        if (e.target.matches('[data-cost-upper]')) e.target.value = e.target.value.toUpperCase();
         updateTotal();
       });
       // Enter in a cost box shouldn't submit the form half-filled.

@@ -6,12 +6,14 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * One cost line on a Task, in GBP: an amount, what it's for, and a source code (e.g. "NL") naming
- * where it might be funded from, so spend can be grouped by source into a budget. A task can have
- * several; they're edited with the task and go when it does.
+ * One cost line on a Task, in GBP: an amount, what it's for, a code (e.g. "NL", stored as $source)
+ * naming where it might be funded from, and a type (e.g. "EQUIP") for what kind of spend it is, so
+ * the budget can be grouped either way. A task can have several; they're edited with the task and
+ * go when it does.
  */
 #[ORM\Entity]
 #[ORM\Index(name: 'idx_task_cost_source', columns: ['source'])]
+#[ORM\Index(name: 'idx_task_cost_type', columns: ['cost_type'])]
 class TaskCost
 {
     #[ORM\Id]
@@ -33,6 +35,10 @@ class TaskCost
     /** Short upper-case funding source code, e.g. "NL"; null while it's not yet known. */
     #[ORM\Column(length: 20, nullable: true)]
     private ?string $source = null;
+
+    /** Short upper-case cost type, e.g. "EQUIP"; set the same way as the code. Null while not known. */
+    #[ORM\Column(name: 'cost_type', length: 20, nullable: true)]
+    private ?string $type = null;
 
     #[ORM\Column(options: ['default' => 0])]
     private int $position = 0;
@@ -57,6 +63,14 @@ class TaskCost
     {
         $source = $source !== null ? strtoupper(trim($source)) : null;
         $this->source = $source !== '' ? $source : null;
+        return $this;
+    }
+
+    public function getType(): ?string { return $this->type; }
+    public function setType(?string $type): static
+    {
+        $type = $type !== null ? strtoupper(trim($type)) : null;
+        $this->type = $type !== '' ? $type : null;
         return $this;
     }
 

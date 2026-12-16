@@ -2,14 +2,75 @@
 {% block title %}{{ board.name }} — Budget — Plan{% endblock %}
 
 {#
-  The plan's costs (AdminPlanController::budget): totals by code (where it could be funded from), a
-  code × phase grid, then every cost line grouped by code. Amounts arrive in pence. Every task
-  counts, done or not. Clicking a code narrows the line list to it (?code=); task titles open the
-  task modal. (Internally a cost's code is TaskCost::$source.)
+  The plan's costs (AdminPlanController::budget), two ways: by code (where it could be funded from)
+  and by type (what kind of spend). Totals for each, code × type and code × phase grids, then every
+  cost line grouped by code. Amounts arrive in pence. Every task counts, done or not. Clicking a
+  code or type narrows the line list (?code= / ?type=, '-' for none set; the two combine); task
+  titles open the task modal. (Internally a cost's code is TaskCost::$source.)
 #}
 
 {% macro gbp(pence) %}£{{ (pence / 100)|number_format(2, '.', ',') }}{% endmacro %}
-{% macro source_label(code) %}{% if code == '' %}<span class="budget-nocode">No code</span>{% else %}{{ code }}{% endif %}{% endmacro %}
+{% macro label(key, noneLabel) %}{% if key == '' %}<span class="budget-nocode">{{ noneLabel }}</span>{% else %}{{ key }}{% endif %}{% endmacro %}
+
+{# Totals for one dimension (codes or types): lines, tasks, share and total, each name a filter link. #}
+{% macro totals(rows, total, param, current, noneLabel, linkParams) %}
+  <div class="budget-scroll">
+    <table class="budget-table">
+      <thead><tr><th>{{ param == 'code' ? 'Code' : 'Type' }}</th><th class="num">Lines</th><th class="num">Tasks</th><th class="num">Share</th><th class="num">Total</th></tr></thead>
+      <tbody>
+        {% for key, r in rows %}
+          <tr class="{{ current is same as(key ~ '') ? 'is-current' : '' }}">
+            <td><a class="budget-source" href="{{ path('app_admin_plan_budget', linkParams|merge({(param): key == '' ? '-' : key})) }}#lines" title="Show only {{ key ?: noneLabel|lower }} lines">{{ _self.label(key, noneLabel) }}</a></td>
+            <td class="num">{{ r.lines }}</td>
+            <td class="num">{{ r.tasks|length }}</td>
+            <td class="num">{{ (r.pence / total * 100)|round }}%<span class="budget-bar" style="width:{{ (r.pence / total * 100)|round(1) }}%;"></span></td>
+            <td class="num">{{ _self.gbp(r.pence) }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot><tr><th>Total</th><td class="num">{{ rows|reduce((n, r) => n + r.lines, 0) }}</td><td></td><td></td><td class="num">{{ _self.gbp(total) }}</td></tr></tfoot>
+    </table>
+  </div>
+{% endmacro %}
+
+{# Codes down the side against columns (phases or types), with row and column totals. #}
+{% macro grid(byCode, cells, cols, colTotals, total) %}
+  <div class="budget-scroll">
+    <table class="budget-table">
+      <thead>
+        <tr>
+          <th>Code</th>
+          {% for col in cols %}
+            <th class="num">{% if col.color ?? null %}<span class="budget-phase" style="background:{{ col.color }};"></span>{% endif %}{{ col.label|raw }}</th>
+          {% endfor %}
+          <th class="num">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for code, r in byCode %}
+          <tr>
+            <th scope="row">{{ _self.label(code, 'No code') }}</th>
+            {% for col in cols %}
+              {% set p = cells[code][col.key] ?? 0 %}
+              <td class="num{{ p ? '' : ' zero' }}">{{ p ? _self.gbp(p) : '–' }}</td>
+            {% endfor %}
+            <td class="num"><strong>{{ _self.gbp(r.pence) }}</strong></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th>Total</th>
+          {% for col in cols %}
+            {% set p = colTotals[col.key] ?? 0 %}
+            <td class="num{{ p ? '' : ' zero' }}">{{ p ? _self.gbp(p) : '–' }}</td>
+          {% endfor %}
+          <td class="num">{{ _self.gbp(total) }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+{% endmacro %}
 
 {% block content %}
 {{ include('admin/plan/_header.html.twig', {view: 'budget'}) }}
@@ -39,6 +100,10 @@
   .budget-status.is-done { color: var(--teal-dk); }
   .budget-empty { color: var(--muted); }
   .budget-filter { font-size: 0.8rem; font-weight: 400; }
+  .budget-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0 1.5rem; }
+  .budget-pair > .budget-section { min-width: 0; }
+  .budget-table tr.is-current > td:first-child a { color: var(--teal-dk); text-decoration: underline; }
+  .budget-key { font-weight: 600; font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
   @media print {
     .plan-views, .page-header .btn-row, .budget-print, .admin-sidebar, .admin-topbar { display: none !important; }
     .admin-shell { display: block !important; }
@@ -47,94 +112,72 @@
   }
 </style>
 
+{% set codeParam = onlyCode is null ? null : (onlyCode == '' ? '-' : onlyCode) %}
+{% set typeParam = onlyType is null ? null : (onlyType == '' ? '-' : onlyType) %}
+
 {% if total == 0 %}
   <div class="card">
-    <p class="budget-empty" style="margin:0;">No costs on this plan yet. Add them to tasks from the task form's <strong>Costs</strong> section, each with a code (e.g. NL) for where it could be funded from.</p>
+    <p class="budget-empty" style="margin:0;">No costs on this plan yet. Add them to tasks from the task form's <strong>Costs</strong> section, each with a code (e.g. NL) for where it could be funded from and a type (e.g. EQUIP) for what kind of spend it is.</p>
   </div>
 {% else %}
 
-  <div class="budget-section card">
-    <h2>By code <small>{{ _self.gbp(total) }} in all, across {{ bySource|length }} {{ bySource|length == 1 ? 'code' : 'codes' }}</small>
-      <button type="button" class="btn btn--ghost btn--sm budget-print" style="margin-left:auto;" onclick="window.print()"><i class="bi bi-printer"></i> Print</button>
-    </h2>
-    <div class="budget-scroll">
-      <table class="budget-table">
-        <thead><tr><th>Code</th><th class="num">Lines</th><th class="num">Tasks</th><th class="num">Share</th><th class="num">Total</th></tr></thead>
-        <tbody>
-          {% for code, s in bySource %}
-            <tr>
-              <td><a class="budget-source" href="{{ path('app_admin_plan_budget', {id: board.id, code: code == '' ? '-' : code}) }}#lines" title="Show only {{ code ?: 'uncoded' }} lines">{{ _self.source_label(code) }}</a></td>
-              <td class="num">{{ s.lines }}</td>
-              <td class="num">{{ s.tasks|length }}</td>
-              <td class="num">{{ (s.pence / total * 100)|round }}%<span class="budget-bar" style="width:{{ (s.pence / total * 100)|round(1) }}%;"></span></td>
-              <td class="num">{{ _self.gbp(s.pence) }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-        <tfoot><tr><th>Total</th><td class="num">{{ bySource|reduce((n, s) => n + s.lines, 0) }}</td><td></td><td></td><td class="num">{{ _self.gbp(total) }}</td></tr></tfoot>
-      </table>
+  <div class="budget-pair">
+    <div class="budget-section card">
+      <h2>By code <small>{{ _self.gbp(total) }} in all, across {{ byCode|length }} {{ byCode|length == 1 ? 'code' : 'codes' }}</small>
+        <button type="button" class="btn btn--ghost btn--sm budget-print" style="margin-left:auto;" onclick="window.print()"><i class="bi bi-printer"></i> Print</button>
+      </h2>
+      {{ _self.totals(byCode, total, 'code', onlyCode, 'No code', {id: board.id, type: typeParam}) }}
     </div>
+
+    <div class="budget-section card">
+      <h2>By type <small>across {{ byType|length }} {{ byType|length == 1 ? 'type' : 'types' }}</small></h2>
+      {{ _self.totals(byType, total, 'type', onlyType, 'No type', {id: board.id, code: codeParam}) }}
+    </div>
+  </div>
+
+  <div class="budget-section card">
+    <h2>By code and type</h2>
+    {% set typeCols = [] %}
+    {% for key, r in byType %}
+      {% set typeCols = typeCols|merge([{key: key ~ '', label: key == '' ? '<span class="budget-nocode">No type</span>' : key|e}]) %}
+    {% endfor %}
+    {{ _self.grid(byCode, codeType, typeCols, byType|map(r => r.pence), total) }}
   </div>
 
   <div class="budget-section card">
     <h2>By code and phase <small>when the money is needed</small></h2>
-    <div class="budget-scroll">
-      <table class="budget-table">
-        <thead>
-          <tr>
-            <th>Code</th>
-            {% for id, m in phases %}
-              <th class="num">{% if m %}<span class="budget-phase" style="background:{{ m.color ?: 'var(--teal)' }};"></span>{{ m.title }}{% else %}Unscheduled{% endif %}</th>
-            {% endfor %}
-            <th class="num">Total</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for code, s in bySource %}
-            <tr>
-              <th scope="row">{{ _self.source_label(code) }}</th>
-              {% for id, m in phases %}
-                {% set p = grid[code][id] ?? 0 %}
-                <td class="num{{ p ? '' : ' zero' }}">{{ p ? _self.gbp(p) : '–' }}</td>
-              {% endfor %}
-              <td class="num"><strong>{{ _self.gbp(s.pence) }}</strong></td>
-            </tr>
-          {% endfor %}
-        </tbody>
-        <tfoot>
-          <tr>
-            <th>Total</th>
-            {% for id, m in phases %}
-              {% set p = byPhase[id] ?? 0 %}
-              <td class="num{{ p ? '' : ' zero' }}">{{ p ? _self.gbp(p) : '–' }}</td>
-            {% endfor %}
-            <td class="num">{{ _self.gbp(total) }}</td>
-          </tr>
-        </tfoot>
-      </table>
-    </div>
+    {% set phaseCols = [] %}
+    {% for id, m in phases %}
+      {% set phaseCols = phaseCols|merge([{key: id, label: m ? m.title|e : 'Unscheduled', color: m ? (m.color ?: 'var(--teal)') : null}]) %}
+    {% endfor %}
+    {{ _self.grid(byCode, codePhase, phaseCols, byPhase, total) }}
   </div>
 
   <div class="budget-section card" id="lines">
     <h2>
       Cost lines
-      {% if only is not null %}
-        <small>{{ only == '' ? 'without a code' : 'for ' ~ only }} · <a href="{{ path('app_admin_plan_budget', {id: board.id}) }}#lines" class="budget-filter">show all</a></small>
+      {% if onlyCode is not null or onlyType is not null %}
+        <small>
+          {%- if onlyCode is not null %}{{ onlyCode == '' ? 'without a code' : 'code ' ~ onlyCode }}{% endif -%}
+          {%- if onlyCode is not null and onlyType is not null %}, {% endif -%}
+          {%- if onlyType is not null %}{{ onlyType == '' ? 'without a type' : 'type ' ~ onlyType }}{% endif %}
+          · <a href="{{ path('app_admin_plan_budget', {id: board.id}) }}#lines" class="budget-filter">show all</a>
+        </small>
       {% else %}
         <small>grouped by code</small>
       {% endif %}
     </h2>
     {% if lines is empty %}
-      <p class="budget-empty">No cost lines {{ only == '' ? 'without a code' : 'for ' ~ only }}.</p>
+      <p class="budget-empty">No cost lines match.</p>
     {% else %}
       <div class="budget-scroll">
         <table class="budget-table">
-          <thead><tr><th>Task</th><th>For</th><th>Phase</th><th>Stream</th><th>Deadline</th><th class="num">Amount</th></tr></thead>
+          <thead><tr><th>Task</th><th>For</th><th>Type</th><th>Phase</th><th>Stream</th><th>Deadline</th><th class="num">Amount</th></tr></thead>
           {% for code, group in lines %}
             <tbody>
               <tr class="budget-group">
-                <th colspan="5">{{ _self.source_label(code) }} <span class="muted" style="font-weight:400;">· {{ group|length }} {{ group|length == 1 ? 'line' : 'lines' }}</span></th>
-                <th class="num">{{ _self.gbp(bySource[code].pence) }}</th>
+                <th colspan="6">{{ _self.label(code, 'No code') }} <span class="muted" style="font-weight:400;">· {{ group|length }} {{ group|length == 1 ? 'line' : 'lines' }}</span></th>
+                <th class="num">{{ _self.gbp(group|reduce((n, c) => n + (c.amount * 100)|round, 0)) }}</th>
               </tr>
               {% for c in group %}
                 {% set t = c.task %}
@@ -144,6 +187,7 @@
                     <div class="budget-status{{ t.done ? ' is-done' : '' }}">{{ constant('App\\Entity\\Task::STATUSES')[t.status] }}</div>
                   </td>
                   <td>{{ c.description ?: '—' }}</td>
+                  <td>{% if c.type %}<a class="budget-key" href="{{ path('app_admin_plan_budget', {id: board.id, code: codeParam, type: c.type}) }}#lines" title="Show only {{ c.type }} lines">{{ c.type }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
                   <td>{% if t.milestone %}<span class="budget-phase" style="background:{{ t.milestone.color ?: 'var(--teal)' }};"></span>{{ t.milestone.title }}{% else %}<span class="muted">Unscheduled</span>{% endif %}</td>
                   <td>{{ t.stream ? t.stream.name : '—' }}</td>
                   <td style="white-space:nowrap;">{{ t.dueDate ? t.dueDate|date('j M Y') : '—' }}</td>

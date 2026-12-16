@@ -116,6 +116,22 @@ class TaskRepository extends ServiceEntityRepository
     }
 
     /**
+     * The cost types already used on any plan's task costs, A–Z, suggested the same way as codes.
+     *
+     * @return string[]
+     */
+    public function findCostTypes(): array
+    {
+        return array_column($this->getEntityManager()->createQueryBuilder()
+            ->select('DISTINCT c.type')
+            ->from(TaskCost::class, 'c')
+            ->andWhere('c.type IS NOT NULL')
+            ->orderBy('c.type', 'ASC')
+            ->getQuery()
+            ->getScalarResult(), 'type');
+    }
+
+    /**
      * The funding source codes already used on any plan's task costs, A–Z, so the task form can
      * suggest them and the same source keeps the same code.
      *
