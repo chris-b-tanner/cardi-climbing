@@ -87,14 +87,14 @@
     </div>
   </div>
 
-  {# Cost lines in GBP. Each has a source code (e.g. "NL") for grouping spend by where it could be
+  {# Cost lines in GBP. Each has a code (e.g. "NL") for grouping spend by where it could be
      funded from; codes already used anywhere are suggested. Rows are added and removed client-side
      (initTaskForm); a row left wholly blank is ignored on save. #}
   {% macro cost_row(index, row) %}
     <div class="cost-row" data-cost-row>
       <input type="hidden" name="costs[{{ index }}][id]" value="{{ row.id ?? '' }}">
       <input type="text" name="costs[{{ index }}][description]" class="form-control" maxlength="255" placeholder="What it's for" aria-label="Cost description" value="{{ row.description ?? '' }}" autocomplete="off">
-      <input type="text" name="costs[{{ index }}][source]" class="form-control cost-row__source" maxlength="20" placeholder="Source" aria-label="Funding source code" value="{{ row.source ?? '' }}" list="cost-sources" autocomplete="off" data-cost-source>
+      <input type="text" name="costs[{{ index }}][source]" class="form-control cost-row__source" maxlength="20" placeholder="Code" aria-label="Funding code" value="{{ row.source ?? '' }}" list="cost-sources" autocomplete="off" data-cost-source>
       <span class="cost-row__amount">
         <span aria-hidden="true">£</span>
         <input type="text" name="costs[{{ index }}][amount]" class="form-control" inputmode="decimal" placeholder="0.00" aria-label="Amount in pounds" value="{{ row.amount ?? '' }}" autocomplete="off" data-cost-amount>
@@ -112,7 +112,7 @@
       <span class="form-section__count" data-cost-total>None</span>
     </summary>
     <div class="form-section__body">
-      <p class="form-hint" style="margin:0 0 0.5rem;">Amounts in £. The source code (e.g. NL) says where it could be funded from.</p>
+      <p class="form-hint" style="margin:0 0 0.5rem;">Amounts in £. The code (e.g. NL) says where it could be funded from.</p>
       <div class="costs__list" data-cost-list data-next-index="{{ costRows|length }}">
         {% for row in costRows %}{{ _self.cost_row(loop.index0, row) }}{% endfor %}
       </div>

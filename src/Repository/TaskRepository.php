@@ -66,6 +66,28 @@ class TaskRepository extends ServiceEntityRepository
     }
 
     /**
+     * Every cost line on the board's tasks, with each task's milestone and stream, in board order
+     * (milestone, then deadline). For the Budget view.
+     *
+     * @return TaskCost[]
+     */
+    public function findCostsForBoard(Board $board): array
+    {
+        return $this->getEntityManager()->createQueryBuilder()
+            ->select('c', 't', 'm', 's')
+            ->from(TaskCost::class, 'c')
+            ->join('c.task', 't')
+            ->leftJoin('t.milestone', 'm')
+            ->leftJoin('t.stream', 's')
+            ->andWhere('t.board = :board')->setParameter('board', $board)
+            ->orderBy('t.dueDate', 'ASC')
+            ->addOrderBy('t.title', 'ASC')
+            ->addOrderBy('c.position', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
      * Each milestone's cost totals by funding source, over all the board's tasks (filters don't
      * apply: it's the phase's budget). Keyed by milestone id (0 = unscheduled), then source code
      * ('' = no code yet), A–Z with no-code last; amounts are 2dp strings in pounds.

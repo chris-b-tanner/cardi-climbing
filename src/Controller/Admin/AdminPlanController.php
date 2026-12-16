@@ -62,6 +62,66 @@ class AdminPlanController extends AbstractController
     }
 
     /**
+     * The plan's costs, for budgeting: totals by funding source code, a source × phase grid, and
+     * every cost line grouped by source. Every task counts, done or not — the board's filters don't
+     * apply. ?code= narrows the line list to one code ('-' for lines without one).
+     */
+    #[Route('/{id}/budget', name: 'app_admin_plan_budget', requirements: ['id' => '\d+'])]
+    public function budget(Request $request, Board $board, TaskRepository $taskRepository, BoardRepository $boardRepository): Response
+    {
+        $costs = $taskRepository->findCostsForBoard($board);
+
+        // Everything in pence, so the sums are exact. '' is "no code"; 0 is "unscheduled".
+        $bySource = [];   // source => [pence, lines, tasks[id => true]]
+        $grid     = [];   // source => milestoneId => pence
+        $byPhase  = [];   // milestoneId => pence
+        $lines    = [];   // source => TaskCost[]
+        $total    = 0;
+        foreach ($costs as $cost) {
+            $pence  = (int) round((float) $cost->getAmount() * 100);
+            $source = $cost->getSource() ?? '';
+            $phase  = $cost->getTask()->getMilestone()?->getId() ?? 0;
+
+            $bySource[$source] ??= ['pence' => 0, 'lines' => 0, 'tasks' => []];
+            $bySource[$source]['pence'] += $pence;
+            $bySource[$source]['lines']++;
+            $bySource[$source]['tasks'][$cost->getTask()->getId()] = true;
+            $grid[$source][$phase] = ($grid[$source][$phase] ?? 0) + $pence;
+            $byPhase[$phase] = ($byPhase[$phase] ?? 0) + $pence;
+            $lines[$source][] = $cost;
+            $total += $pence;
+        }
+        // A–Z, with "no code" last.
+        $order = static fn ($a, $b) => ((string) $a === '') <=> ((string) $b === '') ?: strcmp((string) $a, (string) $b);
+        uksort($bySource, $order);
+        uksort($lines, $order);
+
+        // Phases in board order, plus "Unscheduled" if anything costed sits there.
+        $phases = [];
+        foreach ($board->getMilestones() as $m) {
+            $phases[$m->getId()] = $m;
+        }
+        if (isset($byPhase[0])) {
+            $phases[0] = null;
+        }
+
+        $only = $request->query->get('code');
+        $only = is_string($only) && $only !== '' ? ($only === '-' ? '' : strtoupper($only)) : null;
+
+        return $this->render('admin/plan/budget.html.twig', [
+            'board'     => $board,
+            'allBoards' => $boardRepository->findBy([], ['createdAt' => 'ASC']),
+            'bySource'  => $bySource,
+            'grid'      => $grid,
+            'byPhase'   => $byPhase,
+            'phases'    => $phases,
+            'lines'     => $only === null ? $lines : array_intersect_key($lines, [$only => true]),
+            'only'      => $only,
+            'total'     => $total,
+        ]);
+    }
+
+    /**
      * The same tasks as a timeline: a row per task, grouped by stream, with a bar from start to
      * deadline, each milestone's end date as a marker line, and arrows for dependencies (drawn
      * client-side). A task without a start date is drawn from the later of its milestone's start and
@@ -728,7 +788,7 @@ class AdminPlanController extends AbstractController
                 return sprintf('Cost line %d needs an amount in pounds, like 250 or 1,250.50.', $i + 1);
             }
             if (mb_strlen($row['source']) > 20) {
-                return sprintf('Cost line %d: keep the source code short, like "NL".', $i + 1);
+                return sprintf('Cost line %d: keep the code short, like "NL".', $i + 1);
             }
             $costs[] = $row + ['parsed' => $amount];
         }

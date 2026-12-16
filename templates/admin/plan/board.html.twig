@@ -88,12 +88,12 @@
   </details>
 {% endmacro %}
 
-{# A milestone header's cost totals by funding source code, then the overall total. All the
+{# A milestone header's cost totals by code, then the overall total. All the
    phase's tasks count, whatever the filters show. #}
 {% macro costs(bySource) %}
   {% if bySource is not empty %}
     {% set total = bySource|reduce((sum, v) => sum + v, 0) %}
-    <table class="plan-col__costs" aria-label="Costs by funding source">
+    <table class="plan-col__costs" aria-label="Costs by code">
       {% for source, amount in bySource %}
         <tr><th scope="row">{{ source ?: 'No code' }}</th><td>£{{ amount|number_format(0, '.', ',') }}</td></tr>
       {% endfor %}
