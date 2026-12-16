@@ -37,13 +37,25 @@
   {% endif %}
 
   <div class="card">
-    <div class="form-group">
-      <label for="title">Title</label>
-      <input type="text" id="title" name="title" class="form-control" maxlength="255" value="{{ f.title }}" required autocomplete="off"{{ isNew ? ' autofocus' : '' }}>
-    </div>
-    <div class="form-group">
-      <label for="description">Description</label>
-      <textarea id="description" name="description" class="form-control" rows="3">{{ f.description }}</textarea>
+    {# Title and tag stacked on the left half, the description filling the right half. #}
+    <div class="task-form-top">
+      <div class="task-form-top__left">
+        <div class="form-group">
+          <label for="title">Title</label>
+          <input type="text" id="title" name="title" class="form-control" maxlength="255" value="{{ f.title }}" required autocomplete="off"{{ isNew ? ' autofocus' : '' }}>
+        </div>
+        <div class="form-group">
+          <label for="tag">Tag</label>
+          <select id="tag" name="tag" class="form-control">
+            <option value="">No tag</option>
+            {% for t in board.tags %}<option value="{{ t.id }}"{{ f.tag == t.id ? ' selected' : '' }}>{{ t.name }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="form-group task-form-top__desc">
+        <label for="description">Description</label>
+        <textarea id="description" name="description" class="form-control" rows="4" placeholder="Notes; to-do lines like [ ] Get quotes show as checkboxes">{{ f.description }}</textarea>
+      </div>
     </div>
 
     <div class="detail-grid">
@@ -52,8 +64,7 @@
         <select id="milestone" name="milestone" class="form-control">
           <option value="">Unscheduled</option>
           {% for m in board.milestones %}
-            <option value="{{ m.id }}"{{ f.milestone == m.id ? ' selected' : '' }}
-                    {% if m.endDate %}data-deadline="{{ m.endDate|date('Y-m-d') }}" data-deadline-label="{{ m.endDate|date('j M Y') }}"{% endif %}>{{ m.title }}</option>
+            <option value="{{ m.id }}"{{ f.milestone == m.id ? ' selected' : '' }}>{{ m.title }}</option>
           {% endfor %}
         </select>
       </div>
@@ -65,24 +76,12 @@
         </select>
       </div>
       <div class="form-group">
-        <label for="tag">Tag</label>
-        <select id="tag" name="tag" class="form-control">
-          <option value="">No tag</option>
-          {% for t in board.tags %}<option value="{{ t.id }}"{{ f.tag == t.id ? ' selected' : '' }}>{{ t.name }}</option>{% endfor %}
-        </select>
-      </div>
-      <div class="form-group">
         <label for="startDate">Start <span style="text-transform:none;font-weight:400;">(optional)</span></label>
         <input type="date" id="startDate" name="startDate" class="form-control" value="{{ f.startDate }}">
       </div>
       <div class="form-group">
         <label for="dueDate">Deadline</label>
         <input type="date" id="dueDate" name="dueDate" class="form-control" value="{{ f.dueDate }}">
-      </div>
-      {# The grid cell to the right of Deadline. Shown when the chosen milestone has a deadline;
-         fills the date in (see initTaskForm). #}
-      <div class="form-group deadline-use">
-        <button type="button" class="btn btn--ghost btn--sm" data-use-milestone-deadline hidden></button>
       </div>
     </div>
   </div>

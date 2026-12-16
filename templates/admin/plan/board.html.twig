@@ -36,7 +36,7 @@
       </span>
     </summary>
     <div class="plan-card__body">
-      {% if task.description %}<p>{{ task.description|nl2br }}</p>{% endif %}
+      {% if task.description %}<div class="plan-card__desc">{{ task.description|checklist }}</div>{% endif %}
       <dl>
         <dt>Status</dt>
         <dd>
@@ -181,6 +181,12 @@
   .plan-card__count { display: inline-flex; gap: 0.1rem; align-items: center; }
   /* Far right of the meta row; when there's an assignee chip, that takes the auto margin and the cost sits just after it. */
   /* Golden yellow pill, shaped like the assignee chip; dark text keeps it readable. */
+  .plan-card__desc p { margin: 0 0 0.5rem; }
+  .plan-card__desc .checklist { list-style: none; margin: 0 0 0.5rem; padding: 0; }
+  .plan-card__desc .checklist__item { display: flex; gap: 0.4rem; align-items: baseline; padding: 0.1rem 0; }
+  .plan-card__desc .checklist__item .bi { color: var(--muted); font-size: 0.85em; flex-shrink: 0; }
+  .plan-card__desc .checklist__item.is-done .bi { color: var(--teal); }
+  .plan-card__desc .checklist__item.is-done span { color: var(--muted); text-decoration: line-through; }
   .plan-card__cost { margin-left: auto; padding: 0.05rem 0.4rem; border-radius: 999px; background: #f2c230; color: #3f2d00; font-size: 0.65rem; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
   .plan-card__who + .plan-card__cost { margin-left: 0; }
   .plan-costs { width: 100%; border-collapse: collapse; font-size: 0.75rem; margin-top: 0.2rem; }

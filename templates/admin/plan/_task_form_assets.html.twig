@@ -19,14 +19,15 @@
   .form-section__title { font-size: 0.8rem; font-weight: 600; }
   .form-section__count { font-size: 0.75rem; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 0.05rem 0.5rem; font-variant-numeric: tabular-nums; }
   .form-section__body { margin-top: 0.75rem; }
-  .deadline-use { display: flex; align-items: flex-end; }
-  .deadline-use .btn { min-height: 2.35rem; white-space: nowrap; }
-  .deadline-use .btn[hidden] { display: none; }
   .dep-picker__chosen { font-size: 0.75rem; color: var(--muted); padding: 0.4rem 0.6rem; border-top: 1px solid var(--border); }
 
   .people-picker__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0.2rem 1rem; }
   .people-picker__item { display: flex !important; gap: 0.45rem; align-items: center; font-size: 0.85rem !important; font-weight: 400 !important; text-transform: none !important; letter-spacing: 0 !important; color: var(--black) !important; cursor: pointer; margin: 0 !important; padding: 0.15rem 0; }
   .form-hint { font-size: 0.75rem; color: var(--muted); margin: 0.3rem 0 0; }
+  .task-form-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 1rem; }
+  .task-form-top__desc { display: flex; flex-direction: column; }
+  .task-form-top__desc textarea { flex: 1; min-height: 6rem; resize: vertical; }
+  @media (max-width: 600px) { .task-form-top { grid-template-columns: 1fr; } }
   .costs__list { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.5rem; }
   .costs__list:empty { display: none; }
   .cost-row { display: grid; grid-template-columns: minmax(0, 1fr) 6rem 6rem 7.5rem auto; gap: 0.4rem; align-items: center; }
@@ -42,31 +43,6 @@
   // Wires up a task form inside root: the dependency filter and its count. Called on page load
   // for the full page, and each time the board's modal loads a form.
   window.initTaskForm = window.initTaskForm || function (root) {
-    // "Use milestone deadline (date)" beside Deadline: follows the milestone picked above it.
-    const milestone = root.querySelector('#milestone');
-    const due = root.querySelector('#dueDate');
-    const useDeadline = root.querySelector('[data-use-milestone-deadline]');
-    if (milestone && due && useDeadline) {
-      const refresh = function () {
-        const option = milestone.selectedOptions[0];
-        const date = option ? option.dataset.deadline : '';
-        useDeadline.hidden = !date;
-        if (date) {
-          useDeadline.textContent = 'Use milestone deadline (' + option.dataset.deadlineLabel + ')';
-          useDeadline.dataset.date = date;
-          useDeadline.disabled = due.value === date;   // already set to it
-        }
-      };
-      milestone.addEventListener('change', refresh);
-      due.addEventListener('input', refresh);
-      useDeadline.addEventListener('click', function () {
-        due.value = useDeadline.dataset.date;
-        due.dispatchEvent(new Event('input', {bubbles: true}));
-        due.focus();
-      });
-      refresh();
-    }
-
     const filter = root.querySelector('[data-dep-filter]');
     const list = root.querySelector('[data-dep-list]');
     const chosen = root.querySelector('[data-dep-chosen]');
