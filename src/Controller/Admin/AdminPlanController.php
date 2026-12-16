@@ -596,6 +596,33 @@ class AdminPlanController extends AbstractController
     }
 
     /**
+     * Ticks or unticks one to-do line in a task's description, from the board card's checklist
+     * (XHR, JSON back). index is the item's position among the checklist lines, text what it said
+     * when shown; if the description has changed since, nothing is saved and it answers 409 so the
+     * card can ask for a reload.
+     */
+    #[Route('/tasks/{id}/checklist', name: 'app_admin_plan_task_checklist', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function taskChecklist(Request $request, Task $task, EntityManagerInterface $em): JsonResponse
+    {
+        if (!$this->isCsrfTokenValid('plan_task_checklist_' . $task->getId(), $request->request->get('_csrf_token'))) {
+            return $this->json(['error' => 'Access denied.'], 403);
+        }
+
+        $index = $request->request->get('index');
+        if (!is_numeric($index) || (int) $index < 0) {
+            return $this->json(['error' => 'Unknown checklist item.'], 400);
+        }
+
+        $done = $request->request->getBoolean('done');
+        if (!$task->setChecklistItem((int) $index, (string) $request->request->get('text', ''), $done)) {
+            return $this->json(['error' => 'This checklist has changed since the page loaded. Reload to see the latest.'], 409);
+        }
+        $em->flush();
+
+        return $this->json(['checked' => $done] + ($task->getChecklistProgress() ?? ['done' => 0, 'total' => 0]));
+    }
+
+    /**
      * The shared "Assign" modal (admin/_assign_modal.html.twig) posts the chosen team member here,
      * or nothing to unassign. Goes back to the page it came from (?returnTo=, kept within the plan).
      */

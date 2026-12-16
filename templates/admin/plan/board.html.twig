@@ -15,7 +15,11 @@
   <details class="plan-card{{ task.done ? ' is-done' : '' }}{{ blocked ? ' is-blocked' : '' }}{{ overdue ? ' is-overdue' : '' }}{{ lateDeps ? ' is-conflict' : '' }}" id="task-{{ task.id }}"
            draggable="true" data-move-url="{{ path('app_admin_plan_task_move', {id: task.id}) }}">
     <summary>
-      <span class="plan-card__title">{{ task.title }}</span>
+      {% set steps = task.checklistProgress %}
+      <span class="plan-card__titlerow">
+        <span class="plan-card__title">{{ task.title }}</span>
+        {% if steps %}<span class="plan-card__steps" title="{{ steps.done }} of {{ steps.total }} checklist steps done">{{ steps.done }}/{{ steps.total }}</span>{% endif %}
+      </span>
       <span class="plan-card__meta">
         {% if lateDeps %}<span class="plan-flag plan-flag--conflict" title="Depends on {{ lateDeps|map(d => '"' ~ d.title ~ '" (due ' ~ d.dueDate|date('j M') ~ ')')|join(', ') }}, after this task's deadline"><i class="bi bi-exclamation-triangle-fill"></i></span>{% endif %}
         {% if task.done %}<span class="plan-flag plan-flag--done" title="Done"><i class="bi bi-check-circle-fill"></i></span>{% endif %}
@@ -36,7 +40,9 @@
       </span>
     </summary>
     <div class="plan-card__body">
-      {% if task.description %}<div class="plan-card__desc">{{ task.description|checklist }}</div>{% endif %}
+      {% if task.description %}
+        <div class="plan-card__desc"{% if steps %} data-checklist-url="{{ path('app_admin_plan_task_checklist', {id: task.id}) }}" data-checklist-token="{{ csrf_token('plan_task_checklist_' ~ task.id) }}"{% endif %}>{{ task.description|checklist(steps is not null) }}</div>
+      {% endif %}
       <dl>
         <dt>Status</dt>
         <dd>
@@ -167,6 +173,9 @@
   .plan-card:hover { border-color: #9ca3af; }
   .plan-card[open] { border-color: var(--teal); box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
   .plan-card__title { color: var(--black); line-height: 1.3; }
+  .plan-card__titlerow { display: flex; align-items: baseline; gap: 0.4rem; }
+  .plan-card__titlerow .plan-card__title { flex: 1; min-width: 0; }
+  .plan-card__steps { flex-shrink: 0; margin-left: auto; font-size: 0.7rem; font-weight: 600; color: #2563eb; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .plan-card.is-done .plan-card__title { text-decoration: line-through; color: var(--muted); }
   .plan-card.is-blocked { background: #fafafa; }
   /* Fault: something this task waits on is due after it. Wins over the blocked grey. */
@@ -186,6 +195,11 @@
   .plan-card__desc .checklist__item { display: flex; gap: 0.4rem; align-items: baseline; padding: 0.1rem 0; }
   .plan-card__desc .checklist__item .bi { color: var(--muted); font-size: 0.85em; flex-shrink: 0; }
   .plan-card__desc .checklist__item.is-done .bi { color: var(--teal); }
+  .plan-card__desc [data-index] { cursor: pointer; border-radius: 4px; }
+  .plan-card__desc [data-index]:hover { background: var(--bg); }
+  .plan-card__desc [data-index].is-saving { opacity: 0.55; pointer-events: none; }
+  .checklist__toggle { background: none; border: 0; padding: 0; margin: 0; font: inherit; line-height: 1; cursor: pointer; color: inherit; }
+  .checklist__toggle:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; border-radius: 2px; }
   .plan-card__desc .checklist__item.is-done span { color: var(--muted); text-decoration: line-through; }
   .plan-card__cost { margin-left: auto; padding: 0.05rem 0.4rem; border-radius: 999px; background: #f2c230; color: #3f2d00; font-size: 0.65rem; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
   .plan-card__who + .plan-card__cost { margin-left: 0; }
@@ -310,6 +324,53 @@
     };
     scroll.addEventListener('scroll', update, {passive: true});
     update();
+  })();
+
+  // ── Tick or untick a checklist step on an open card: saves in the background, no reload. ──
+  // The box changes straight away and the title row's "done/total" follows the saved answer; if
+  // the save fails the box goes back (and a changed description asks for a reload).
+  (function () {
+    document.addEventListener('click', function (e) {
+      const item = e.target.closest('.plan-card__desc [data-index]');
+      if (!item || e.target.closest('a')) return;   // links in a step still open
+      e.preventDefault();
+      const desc = item.closest('[data-checklist-url]');
+      if (!desc || item.classList.contains('is-saving')) return;
+
+      const toggle = item.querySelector('.checklist__toggle');
+      const icon = toggle.querySelector('.bi');
+      const show = function (done) {
+        item.classList.toggle('is-done', done);
+        toggle.setAttribute('aria-checked', done ? 'true' : 'false');
+        icon.className = 'bi ' + (done ? 'bi-check-square-fill' : 'bi-square');
+      };
+      const wasDone = item.classList.contains('is-done');
+      show(!wasDone);
+      item.classList.add('is-saving');
+
+      const body = new FormData();
+      body.append('_csrf_token', desc.dataset.checklistToken);
+      body.append('index', item.dataset.index);
+      body.append('text', item.dataset.text);
+      body.append('done', wasDone ? '0' : '1');
+      fetch(desc.dataset.checklistUrl, {method: 'POST', body: body, headers: {'X-Requested-With': 'XMLHttpRequest'}})
+        .then(function (r) { return r.json().then(function (data) { return {ok: r.ok, data: data}; }); })
+        .then(function (res) {
+          if (!res.ok) throw res.data;
+          show(res.data.checked);
+          const steps = desc.closest('.plan-card').querySelector('.plan-card__steps');
+          if (steps) {
+            steps.textContent = res.data.done + '/' + res.data.total;
+            steps.title = res.data.done + ' of ' + res.data.total + ' checklist steps done';
+          }
+        })
+        .catch(function (err) {
+          show(wasDone);
+          if (err && err.error && confirm(err.error + (err.error.includes('Reload') ? '' : ' Reload the board?'))) location.reload();
+          else if (!err || !err.error) alert('Couldn\'t save that step. Check your connection and try again.');
+        })
+        .finally(function () { item.classList.remove('is-saving'); });
+    });
   })();
 
   // ── Drag a card to another cell to change its milestone and/or stream (nothing else changes). ──

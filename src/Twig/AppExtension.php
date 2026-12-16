@@ -2,6 +2,7 @@
 
 namespace App\Twig;
 
+use App\Entity\Task;
 use App\Repository\PurchaseOrderRepository;
 use App\Service\AvatarUploader;
 use App\Service\ProductImageUploader;
@@ -53,11 +54,14 @@ class AppExtension extends AbstractExtension
      * after a list marker such as "- ") becomes a ticked or empty checkbox; runs of them form a
      * list. Everything else is escaped, linkified and kept line by line, with blank lines
      * separating paragraphs.
-     * The boxes are for show — tick them by editing the text.
+     * The boxes are for show unless $toggle is true: then each is a button carrying its position
+     * (data-index, counting checklist lines only) and text (data-text) for a script to post, as on
+     * the board's cards (AdminPlanController::taskChecklist).
      */
-    public function checklist(?string $text): string
+    public function checklist(?string $text, bool $toggle = false): string
     {
         $html = '';
+        $index = 0;
         $items = [];
         $prose = [];
         $flushItems = static function () use (&$items, &$html): void {
@@ -79,16 +83,22 @@ class AppExtension extends AbstractExtension
                 $flushProse();
                 continue;
             }
-            if (preg_match('/^\s*(?:[-*+]\s+)?\[([ xX]?)\]\s*(.*)$/u', $line, $m)) {
+            if (preg_match(Task::CHECKLIST_LINE, $line, $m)) {
                 $flushProse();
                 $done = strtolower($m[1]) === 'x';
+                $icon = $done ? 'bi-check-square-fill' : 'bi-square';
+                $box = $toggle
+                    ? sprintf('<button type="button" class="checklist__toggle" role="checkbox" aria-checked="%s" aria-label="%s"><i class="bi %s" aria-hidden="true"></i></button>',
+                        $done ? 'true' : 'false', htmlspecialchars(trim($m[2]) ?: 'Step', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $icon)
+                    : sprintf('<i class="bi %s" role="img" aria-label="%s"></i>', $icon, $done ? 'Done' : 'To do');
                 $items[] = sprintf(
-                    '<li class="checklist__item%s"><i class="bi %s" role="img" aria-label="%s"></i><span>%s</span></li>',
+                    '<li class="checklist__item%s"%s>%s<span>%s</span></li>',
                     $done ? ' is-done' : '',
-                    $done ? 'bi-check-square-fill' : 'bi-square',
-                    $done ? 'Done' : 'To do',
+                    $toggle ? sprintf(' data-index="%d" data-text="%s"', $index, htmlspecialchars(trim($m[2]), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')) : '',
+                    $box,
                     $this->linkify($m[2]),
                 );
+                $index++;
             } else {
                 $flushItems();
                 $prose[] = $this->linkify($line);

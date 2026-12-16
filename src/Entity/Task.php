@@ -29,6 +29,13 @@ class Task
         self::STATUS_DONE        => 'Done',
     ];
 
+    /**
+     * A to-do line in a description: "[x]", "[ ]" or "[]", optionally after a list marker ("- ").
+     * Group 1 is the mark ("x"/"X" when ticked), group 2 the item's text. Shared with the
+     * |checklist Twig filter that draws them as checkboxes.
+     */
+    public const CHECKLIST_LINE = '/^\s*(?:[-*+]\s+)?\[([ xX]?)\]\s*(.*)$/u';
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
@@ -157,6 +164,51 @@ class Task
     public function setTitle(string $title): static { $this->title = $title; return $this; }
 
     public function getDescription(): ?string { return $this->description; }
+
+    /**
+     * How many of the description's to-do lines are ticked, or null when it has none.
+     *
+     * @return array{done: int, total: int}|null
+     */
+    public function getChecklistProgress(): ?array
+    {
+        $done = $total = 0;
+        foreach (preg_split('/\R/', (string) $this->description) as $line) {
+            if (preg_match(self::CHECKLIST_LINE, $line, $m)) {
+                $total++;
+                $done += strtolower($m[1]) === 'x' ? 1 : 0;
+            }
+        }
+        return $total ? ['done' => $done, 'total' => $total] : null;
+    }
+
+    /**
+     * Ticks or unticks the description's $index-th to-do line (0-based), changing only its box.
+     * $expectedText guards against the description having changed since it was shown: if that
+     * line isn't there with that text, nothing changes and it returns false. Unticked boxes are
+     * written the way this description already writes them ("[]" or "[ ]").
+     */
+    public function setChecklistItem(int $index, string $expectedText, bool $done): bool
+    {
+        $lines = preg_split('/\R/', (string) $this->description);
+        $emptyBox = preg_match('/^\s*(?:[-*+]\s+)?\[\]/m', (string) $this->description) ? '[]' : '[ ]';
+        $n = 0;
+        foreach ($lines as $i => $line) {
+            if (!preg_match(self::CHECKLIST_LINE, $line, $m)) {
+                continue;
+            }
+            if ($n++ !== $index) {
+                continue;
+            }
+            if (trim($m[2]) !== trim($expectedText)) {
+                return false;
+            }
+            $lines[$i] = preg_replace('/^(\s*(?:[-*+]\s+)?)\[[ xX]?\]/u', '${1}' . ($done ? '[x]' : $emptyBox), $line, 1);
+            $this->description = implode("\n", $lines);
+            return true;
+        }
+        return false;
+    }
     public function setDescription(?string $description): static { $this->description = $description; return $this; }
 
     public function getStartDate(): ?\DateTimeImmutable { return $this->startDate; }
