@@ -596,6 +596,32 @@ class AdminPlanController extends AbstractController
     }
 
     /**
+     * The board card's eye button: adds the signed-in team member to the task's linked people, or
+     * takes them off (XHR, JSON back with who's now involved). Only team members can be linked.
+     */
+    #[Route('/tasks/{id}/involve', name: 'app_admin_plan_task_involve', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function taskInvolve(Request $request, Task $task, EntityManagerInterface $em): JsonResponse
+    {
+        /** @var User $user */
+        $user = $this->getUser();
+        if (!$this->isCsrfTokenValid('plan_task_involve_' . $task->getId(), $request->request->get('_csrf_token'))) {
+            return $this->json(['error' => 'Access denied.'], 403);
+        }
+        if (!$user->isStaff()) {
+            return $this->json(['error' => 'Only team members can be linked to a task.'], 403);
+        }
+
+        $involved = !$task->getContacts()->contains($user);
+        $involved ? $task->addContact($user) : $task->removeContact($user);
+        $em->flush();
+
+        return $this->json([
+            'involved' => $involved,
+            'people'   => $task->getContacts()->map(static fn (User $u) => ['short' => $u->getShortName(), 'name' => $u->getDisplayName() ?: $u->getEmail()])->getValues(),
+        ]);
+    }
+
+    /**
      * Ticks or unticks one to-do line in a task's description, from the board card's checklist
      * (XHR, JSON back). index is the item's position among the checklist lines, text what it said
      * when shown; if the description has changed since, nothing is saved and it answers 409 so the

@@ -58,10 +58,9 @@
             {{ task.assignee ? task.assignee.shortName : 'Nobody yet' }} <i class="bi bi-pencil" aria-hidden="true"></i>
           </button>
         </dd>
-        {% if task.contacts|length %}
-          <dt>Involves</dt>
-          <dd>{% for c in task.contacts %}<span title="{{ c.displayName ?: c.email }}">{{ c.shortName }}</span>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
-        {% endif %}
+        {# Always there (hidden when nobody's linked) so the eye button can fill it in place. #}
+        <dt data-involves-label{{ task.contacts|length ? '' : ' hidden' }}>Involves</dt>
+        <dd data-involves{{ task.contacts|length ? '' : ' hidden' }}>{% for c in task.contacts %}<span title="{{ c.displayName ?: c.email }}">{{ c.shortName }}</span>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
       </dl>
       {% if task.costs|length %}
         <div class="plan-card__links">
@@ -87,7 +86,11 @@
         </div>
       {% endif %}
       <div class="plan-card__actions">
-        <a href="{{ path('app_admin_plan_task_new', {id: task.board.id, copy: task.id}) }}" class="btn btn--ghost btn--sm" data-task-modal="Copy task" title="New task with the same milestone, stream, tag, dates, dependencies and people"><i class="bi bi-copy"></i> Copy</a>
+        <a href="{{ path('app_admin_plan_task_new', {id: task.board.id, copy: task.id}) }}" class="btn btn--ghost btn--sm" data-task-modal="Copy task" title="Copy: new task with the same milestone, stream, tag, dates, dependencies and people" aria-label="Copy task"><i class="bi bi-copy"></i></a>
+        {% set involved = app.user in task.contacts %}
+        <button type="button" class="btn btn--sm plan-involve{{ involved ? ' is-on' : ' btn--ghost' }}" aria-pressed="{{ involved ? 'true' : 'false' }}"
+                data-involve-url="{{ path('app_admin_plan_task_involve', {id: task.id}) }}" data-csrf="{{ csrf_token('plan_task_involve_' ~ task.id) }}"
+                title="{{ involved ? 'You\'re involved — click to step back' : 'Not involved — click to get involved' }}" aria-label="I'm involved"><i class="bi bi-eye"></i></button>
         <a href="{{ path('app_admin_plan_task_edit', {id: task.id}) }}" class="btn btn--ghost btn--sm plan-card__edit" data-task-modal="Edit task"><i class="bi bi-pencil"></i> Edit</a>
       </div>
     </div>
@@ -226,6 +229,10 @@
   .plan-note { color: #b45309; font-size: 0.7rem; }
   .plan-card__actions { display: flex; gap: 0.4rem; align-items: center; margin-top: 0.6rem; }
   .plan-card__edit { margin-left: auto; }
+  .plan-involve.is-on { background: #6b7280; border: 1px solid #6b7280; color: #fff; }
+  .plan-involve.is-on:hover { opacity: 0.85; }
+  .plan-involve.is-saving { opacity: 0.55; pointer-events: none; }
+  .plan-card dt[hidden], .plan-card dd[hidden] { display: none; }
   .plan-cell__add { display: block; font-size: 0.72rem; color: var(--muted); text-decoration: none; padding: 0.2rem 0.3rem; border-radius: 4px; opacity: 0.55; }
   .plan-cell:hover .plan-cell__add, .plan-cell__add:focus { opacity: 1; }
   .plan-cell__add:hover { color: var(--teal-dk); background: #f0fdfa; }
@@ -370,6 +377,41 @@
           else if (!err || !err.error) alert('Couldn\'t save that step. Check your connection and try again.');
         })
         .finally(function () { item.classList.remove('is-saving'); });
+    });
+  })();
+
+  // ── The eye button: toggle whether I'm one of the task's linked people, in place. ──
+  (function () {
+    const esc = function (t) { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; };
+    const paint = function (button, on) {
+      button.classList.toggle('is-on', on);
+      button.classList.toggle('btn--ghost', !on);
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+      button.title = on ? 'You\'re involved — click to step back' : 'Not involved — click to get involved';
+    };
+    document.addEventListener('click', function (e) {
+      const button = e.target.closest('.plan-involve');
+      if (!button || button.classList.contains('is-saving')) return;
+      const was = button.classList.contains('is-on');
+      paint(button, !was);
+      button.classList.add('is-saving');
+      const body = new FormData();
+      body.append('_csrf_token', button.dataset.csrf);
+      fetch(button.dataset.involveUrl, {method: 'POST', body: body, headers: {'X-Requested-With': 'XMLHttpRequest'}})
+        .then(function (r) { return r.json().then(function (data) { return {ok: r.ok, data: data}; }); })
+        .then(function (res) {
+          if (!res.ok) throw res.data;
+          paint(button, res.data.involved);
+          const card = button.closest('.plan-card');
+          const dd = card.querySelector('[data-involves]'), dt = card.querySelector('[data-involves-label]');
+          dd.innerHTML = res.data.people.map(function (p) { return '<span title="' + esc(p.name) + '">' + esc(p.short) + '</span>'; }).join(', ');
+          dd.hidden = dt.hidden = res.data.people.length === 0;
+        })
+        .catch(function (err) {
+          paint(button, was);
+          alert(err && err.error ? err.error : 'Couldn\'t save that. Check your connection and try again.');
+        })
+        .finally(function () { button.classList.remove('is-saving'); });
     });
   })();
 
