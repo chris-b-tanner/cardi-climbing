@@ -5,6 +5,7 @@ namespace App\Controller\Admin;
 use App\Entity\Board;
 use App\Entity\Milestone;
 use App\Entity\Task;
+use App\Entity\TaskCost;
 use App\Entity\User;
 use App\Repository\BoardRepository;
 use App\Repository\TaskRepository;
@@ -56,6 +57,7 @@ class AdminPlanController extends AbstractController
             'hasUnscheduled' => isset($cells[0]),
             'hasNoStream'    => (bool) array_filter($cells, static fn (array $row) => isset($row[0])),
             'today'          => new \DateTimeImmutable('today'),
+            'costTotals'     => $taskRepository->costTotalsByMilestone($board),
         ]);
     }
 
@@ -714,6 +716,23 @@ class AdminPlanController extends AbstractController
             $contacts[] = $team[(int) $id];
         }
 
+        // Cost lines: each needs an amount in pounds; a row left wholly blank is skipped.
+        $costs = [];
+        $costRows = $this->postedCostRows($request);
+        foreach ($costRows as $i => $row) {
+            if ($row['amount'] === '' && $row['description'] === '' && $row['source'] === '') {
+                continue;
+            }
+            $amount = $this->parseAmount($row['amount']);
+            if ($amount === null) {
+                return sprintf('Cost line %d needs an amount in pounds, like 250 or 1,250.50.', $i + 1);
+            }
+            if (mb_strlen($row['source']) > 20) {
+                return sprintf('Cost line %d: keep the source code short, like "NL".', $i + 1);
+            }
+            $costs[] = $row + ['parsed' => $amount];
+        }
+
         // A new task saved without a deadline takes its milestone's (unless it starts after that).
         $defaultedDue = false;
         if (!$task->getId() && !$due && $milestone?->getEndDate() && (!$start || $start <= $milestone->getEndDate())) {
@@ -772,7 +791,63 @@ class AdminPlanController extends AbstractController
             $task->addContact($user);
         }
 
+        // Existing lines (by id) are updated in place; ones no longer posted are removed.
+        $existingCosts = [];
+        foreach ($task->getCosts() as $cost) {
+            $existingCosts[$cost->getId()] = $cost;
+        }
+        $kept = [];
+        foreach ($costs as $position => $row) {
+            $cost = $row['id'] ? ($existingCosts[$row['id']] ?? null) : null;
+            if (!$cost) {
+                $cost = new TaskCost($task, $row['parsed']);
+                $task->addCost($cost);
+            }
+            $cost->setAmount($row['parsed'])
+                ->setDescription(mb_substr($row['description'], 0, 255) ?: null)
+                ->setSource($row['source'])
+                ->setPosition($position);
+            $kept[] = $cost;
+        }
+        foreach ($task->getCosts()->toArray() as $cost) {
+            if (!in_array($cost, $kept, true)) {
+                $task->removeCost($cost);
+            }
+        }
+
         return null;
+    }
+
+    /**
+     * The task form's cost rows as posted (costs[n][id|description|source|amount]), trimmed.
+     *
+     * @return list<array{id: int, description: string, source: string, amount: string}>
+     */
+    private function postedCostRows(Request $request): array
+    {
+        $rows = [];
+        foreach ((array) $request->request->all('costs') as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $rows[] = [
+                'id'          => (int) ($row['id'] ?? 0),
+                'description' => trim((string) ($row['description'] ?? '')),
+                'source'      => strtoupper(trim((string) ($row['source'] ?? ''))),
+                'amount'      => trim((string) ($row['amount'] ?? '')),
+            ];
+        }
+        return $rows;
+    }
+
+    /** "£1,250.5" → "1250.50"; null unless it's a non-negative amount with at most 2 decimals. */
+    private function parseAmount(string $value): ?string
+    {
+        $value = str_replace([',', '£', ' '], '', $value);
+        if (!preg_match('/^\d{1,8}(\.\d{1,2})?$/', $value)) {
+            return null;
+        }
+        return number_format((float) $value, 2, '.', '');
     }
 
     private function renderTaskForm(Task $task, Board $board, ?string $error, TaskRepository $taskRepository, UserRepository $userRepository, ?Task $copyFrom = null): Response
@@ -812,6 +887,12 @@ class AdminPlanController extends AbstractController
             'candidates' => $candidates,
             'contactIds' => $contactIds,
             'copyFrom'   => $copyFrom,
+            'costRows'   => $request?->isMethod('POST')
+                ? $this->postedCostRows($request)
+                : $task->getCosts()->map(static fn (TaskCost $c) => [
+                    'id' => $c->getId(), 'description' => $c->getDescription() ?? '', 'source' => $c->getSource() ?? '', 'amount' => $c->getAmount(),
+                ])->getValues(),
+            'costSources' => $taskRepository->findCostSources(),
             'team'       => $userRepository->findTeam('firstName'),
         ], new Response(status: $error ? 422 : 200));
     }

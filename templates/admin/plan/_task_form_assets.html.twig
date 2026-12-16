@@ -12,22 +12,31 @@
   .dep-picker label[hidden], .dep-picker__group[hidden] { display: none; }
   .dep-picker__none { font-size: 0.85rem; color: var(--muted); padding: 0.4rem 0; margin: 0; }
   /* Sits beside the Deadline field, lined up with the date box rather than its label. */
-  .dep-section > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 0.5rem; }
-  .dep-section > summary::-webkit-details-marker { display: none; }
-  .dep-section > summary::before { content: "\25B8"; color: var(--muted); font-size: 0.8rem; transition: transform 0.15s; }
-  .dep-section[open] > summary::before { transform: rotate(90deg); }
-  .dep-section__title { font-size: 0.8rem; font-weight: 600; }
-  .dep-section__count { font-size: 0.75rem; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 0.05rem 0.5rem; }
+  .form-section > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 0.5rem; }
+  .form-section > summary::-webkit-details-marker { display: none; }
+  .form-section > summary::before { content: "\25B8"; color: var(--muted); font-size: 0.8rem; transition: transform 0.15s; }
+  .form-section[open] > summary::before { transform: rotate(90deg); }
+  .form-section__title { font-size: 0.8rem; font-weight: 600; }
+  .form-section__count { font-size: 0.75rem; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 0.05rem 0.5rem; font-variant-numeric: tabular-nums; }
+  .form-section__body { margin-top: 0.75rem; }
   .deadline-use { display: flex; align-items: flex-end; }
   .deadline-use .btn { min-height: 2.35rem; white-space: nowrap; }
   .deadline-use .btn[hidden] { display: none; }
   .dep-picker__chosen { font-size: 0.75rem; color: var(--muted); padding: 0.4rem 0.6rem; border-top: 1px solid var(--border); }
 
-  .people-picker { border: 0; padding: 0; margin: 0; }
-  .people-picker legend { font-size: 0.8rem; font-weight: 600; margin-bottom: 0.2rem; padding: 0; }
   .people-picker__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0.2rem 1rem; }
   .people-picker__item { display: flex !important; gap: 0.45rem; align-items: center; font-size: 0.85rem !important; font-weight: 400 !important; text-transform: none !important; letter-spacing: 0 !important; color: var(--black) !important; cursor: pointer; margin: 0 !important; padding: 0.15rem 0; }
   .form-hint { font-size: 0.75rem; color: var(--muted); margin: 0.3rem 0 0; }
+  .costs__list { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.5rem; }
+  .costs__list:empty { display: none; }
+  .cost-row { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem 8rem auto; gap: 0.4rem; align-items: center; }
+  .cost-row__source { text-transform: uppercase; }
+  .cost-row__amount { display: flex; align-items: center; gap: 0.25rem; }
+  .cost-row__amount input { text-align: right; font-variant-numeric: tabular-nums; }
+  @media (max-width: 600px) {
+    .cost-row { grid-template-columns: minmax(0, 1fr) 5rem auto; }
+    .cost-row > input[type=text]:first-of-type { grid-column: 1 / -1; }
+  }
 </style>
 <script>
   // Wires up a task form inside root: the dependency filter and its count. Called on page load
@@ -85,6 +94,49 @@
       filter.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
       list.addEventListener('change', updateChosen);
       updateChosen();
+    }
+
+    // Linked people: keep the summary's count current.
+    const people = root.querySelector('[data-people]');
+    if (people) {
+      const peopleCount = people.querySelector('[data-people-count]');
+      people.addEventListener('change', function () {
+        const n = people.querySelectorAll('input:checked').length;
+        peopleCount.textContent = n ? n + ' selected' : 'None';
+      });
+    }
+
+    // Cost lines: add from the <template>, remove a row, keep the running total up to date.
+    const costs = root.querySelector('[data-costs]');
+    if (costs) {
+      const costList = costs.querySelector('[data-cost-list]');
+      const template = costs.querySelector('[data-cost-template]');
+      const total = costs.querySelector('[data-cost-total]');
+      const money = new Intl.NumberFormat('en-GB', {style: 'currency', currency: 'GBP'});
+      const updateTotal = function () {
+        let pence = 0, lines = 0;
+        costList.querySelectorAll('[data-cost-amount]').forEach(function (input) {
+          const n = parseFloat(input.value.replace(/[£,\s]/g, ''));
+          if (!isNaN(n)) { pence += Math.round(n * 100); lines++; }
+        });
+        total.textContent = lines ? lines + (lines === 1 ? ' cost · ' : ' costs · ') + money.format(pence / 100) : 'None';
+      };
+      costs.querySelector('[data-cost-add]').addEventListener('click', function () {
+        const i = costList.dataset.nextIndex++;
+        costList.insertAdjacentHTML('beforeend', template.innerHTML.replace(/__i__/g, i));
+        costList.lastElementChild.querySelector('input[type=text]').focus();
+      });
+      costList.addEventListener('click', function (e) {
+        const remove = e.target.closest('[data-cost-remove]');
+        if (remove) { remove.closest('[data-cost-row]').remove(); updateTotal(); }
+      });
+      costList.addEventListener('input', function (e) {
+        if (e.target.matches('[data-cost-source]')) e.target.value = e.target.value.toUpperCase();
+        updateTotal();
+      });
+      // Enter in a cost box shouldn't submit the form half-filled.
+      costList.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.matches('input')) e.preventDefault(); });
+      updateTotal();
     }
 
   };

@@ -4,6 +4,7 @@ namespace App\Repository;
 
 use App\Entity\Board;
 use App\Entity\Task;
+use App\Entity\TaskCost;
 use App\Entity\User;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
@@ -56,10 +57,56 @@ class TaskRepository extends ServiceEntityRepository
             ->leftJoin('t.dependsOn', 'dep')->addSelect('dep')
             ->leftJoin('t.dependents', 'next')->addSelect('next')
             ->leftJoin('t.contacts', 'c')->addSelect('c')
+            ->leftJoin('t.costs', 'cost')->addSelect('cost')
             ->andWhere('t.board = :board')->setParameter('board', $board)
             ->orderBy('t.dueDate', 'ASC')
             ->addOrderBy('t.position', 'ASC')
             ->getQuery()
             ->getResult();
+    }
+
+    /**
+     * Each milestone's cost totals by funding source, over all the board's tasks (filters don't
+     * apply: it's the phase's budget). Keyed by milestone id (0 = unscheduled), then source code
+     * ('' = no code yet), A–Z with no-code last; amounts are 2dp strings in pounds.
+     *
+     * @return array<int, array<string, string>>
+     */
+    public function costTotalsByMilestone(Board $board): array
+    {
+        $rows = $this->getEntityManager()->createQueryBuilder()
+            ->select('IDENTITY(t.milestone) AS milestone', 'c.source AS source', 'SUM(c.amount) AS total')
+            ->from(TaskCost::class, 'c')
+            ->join('c.task', 't')
+            ->andWhere('t.board = :board')->setParameter('board', $board)
+            ->groupBy('milestone', 'source')
+            ->getQuery()
+            ->getScalarResult();
+
+        $totals = [];
+        foreach ($rows as $row) {
+            $totals[(int) $row['milestone']][(string) $row['source']] = number_format((float) $row['total'], 2, '.', '');
+        }
+        foreach ($totals as &$bySource) {
+            uksort($bySource, static fn (string $a, string $b) => ($a === '') <=> ($b === '') ?: strcmp($a, $b));
+        }
+        return $totals;
+    }
+
+    /**
+     * The funding source codes already used on any plan's task costs, A–Z, so the task form can
+     * suggest them and the same source keeps the same code.
+     *
+     * @return string[]
+     */
+    public function findCostSources(): array
+    {
+        return array_column($this->getEntityManager()->createQueryBuilder()
+            ->select('DISTINCT c.source')
+            ->from(TaskCost::class, 'c')
+            ->andWhere('c.source IS NOT NULL')
+            ->orderBy('c.source', 'ASC')
+            ->getQuery()
+            ->getScalarResult(), 'source');
     }
 }

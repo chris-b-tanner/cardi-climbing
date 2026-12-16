@@ -87,15 +87,49 @@
     </div>
   </div>
 
-  <div class="card">
-    {# Collapsed to keep the form short; the summary still says how many are ticked. #}
-    {% set depCount = candidates|filter(t => t.id in f.dependsOn)|length %}
-    <details class="form-group dep-section">
-      <summary>
-        <span class="dep-section__title">Depends on</span>
-        <span class="dep-section__count" data-dep-count>{{ depCount ? depCount ~ ' selected' : 'None' }}</span>
-      </summary>
-      <p class="form-hint" style="margin:0.5rem 0;">This task shows as waiting until these are done.</p>
+  {# Cost lines in GBP. Each has a source code (e.g. "NL") for grouping spend by where it could be
+     funded from; codes already used anywhere are suggested. Rows are added and removed client-side
+     (initTaskForm); a row left wholly blank is ignored on save. #}
+  {% macro cost_row(index, row) %}
+    <div class="cost-row" data-cost-row>
+      <input type="hidden" name="costs[{{ index }}][id]" value="{{ row.id ?? '' }}">
+      <input type="text" name="costs[{{ index }}][description]" class="form-control" maxlength="255" placeholder="What it's for" aria-label="Cost description" value="{{ row.description ?? '' }}" autocomplete="off">
+      <input type="text" name="costs[{{ index }}][source]" class="form-control cost-row__source" maxlength="20" placeholder="Source" aria-label="Funding source code" value="{{ row.source ?? '' }}" list="cost-sources" autocomplete="off" data-cost-source>
+      <span class="cost-row__amount">
+        <span aria-hidden="true">£</span>
+        <input type="text" name="costs[{{ index }}][amount]" class="form-control" inputmode="decimal" placeholder="0.00" aria-label="Amount in pounds" value="{{ row.amount ?? '' }}" autocomplete="off" data-cost-amount>
+      </span>
+      <button type="button" class="btn btn--ghost btn--sm cost-row__remove" title="Remove this cost" aria-label="Remove this cost" data-cost-remove><i class="bi bi-x-lg"></i></button>
+    </div>
+  {% endmacro %}
+
+  {# Costs, dependencies and linked people each sit in their own collapsed card to keep the form
+     short; each summary says what's in it (kept current by initTaskForm). A section opens itself
+     when the error being shown is about it. #}
+  <details class="card form-section" data-costs{{ error and error starts with 'Cost line' ? ' open' : '' }}>
+    <summary>
+      <span class="form-section__title">Costs</span>
+      <span class="form-section__count" data-cost-total>None</span>
+    </summary>
+    <div class="form-section__body">
+      <p class="form-hint" style="margin:0 0 0.5rem;">Amounts in £. The source code (e.g. NL) says where it could be funded from.</p>
+      <div class="costs__list" data-cost-list data-next-index="{{ costRows|length }}">
+        {% for row in costRows %}{{ _self.cost_row(loop.index0, row) }}{% endfor %}
+      </div>
+      <template data-cost-template>{{ _self.cost_row('__i__', {}) }}</template>
+      <datalist id="cost-sources">{% for s in costSources %}<option value="{{ s }}">{% endfor %}</datalist>
+      <button type="button" class="btn btn--ghost btn--sm" data-cost-add><i class="bi bi-plus-lg"></i> Add cost</button>
+    </div>
+  </details>
+
+  {% set depCount = candidates|filter(t => t.id in f.dependsOn)|length %}
+  <details class="card form-section"{{ error and 'waits on' in error ? ' open' : '' }}>
+    <summary>
+      <span class="form-section__title">Depends on</span>
+      <span class="form-section__count" data-dep-count>{{ depCount ? depCount ~ ' selected' : 'None' }}</span>
+    </summary>
+    <div class="form-section__body">
+      <p class="form-hint" style="margin:0 0 0.5rem;">This task shows as waiting until these are done.</p>
       {% if candidates is empty %}
         <p class="form-hint">No other tasks on this plan yet.</p>
       {% else %}
@@ -123,10 +157,16 @@
       {% if not isNew and task.dependents|length %}
         <p class="form-hint">Waiting on this task: {% for d in task.dependents %}{{ d.title }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
       {% endif %}
-    </details>
+    </div>
+  </details>
 
-    <fieldset class="form-group people-picker" style="margin-bottom:0;">
-      <legend>Linked people</legend>
+  {% set peopleCount = team|filter(u => u.id in contactIds)|length %}
+  <details class="card form-section" data-people{{ error and 'team members' in error ? ' open' : '' }}>
+    <summary>
+      <span class="form-section__title">Linked people</span>
+      <span class="form-section__count" data-people-count>{{ peopleCount ? peopleCount ~ ' selected' : 'None' }}</span>
+    </summary>
+    <div class="form-section__body">
       <p class="form-hint" style="margin:0 0 0.5rem;">Other team members involved, beyond whoever it's assigned to.</p>
       <div class="people-picker__list">
         {% for u in team %}
@@ -136,8 +176,8 @@
           </label>
         {% endfor %}
       </div>
-    </fieldset>
-  </div>
+    </div>
+  </details>
 
   <div class="form-actions">
     <button type="submit" class="btn btn--teal">{{ isNew ? 'Add task' : 'Save task' }}</button>

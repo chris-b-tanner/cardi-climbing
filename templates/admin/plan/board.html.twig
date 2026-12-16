@@ -32,6 +32,7 @@
           {% set a = task.assignee %}
           <span class="plan-card__who" title="Assigned to {{ a.displayName ?: a.email }}">{{ a.shortName }}</span>
         {% endif %}
+        {% if task.costs|length %}<span class="plan-card__cost" title="Costs: {{ task.costs|map(c => '£' ~ c.amount|number_format(2, '.', ',') ~ (c.source ? ' ' ~ c.source : ''))|join(', ') }}">£{{ task.costTotal|number_format(0, '.', ',') }}</span>{% endif %}
       </span>
     </summary>
     <div class="plan-card__body">
@@ -56,6 +57,17 @@
           <dd>{% for c in task.contacts %}<span title="{{ c.displayName ?: c.email }}">{{ c.shortName }}</span>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
         {% endif %}
       </dl>
+      {% if task.costs|length %}
+        <div class="plan-card__links">
+          <strong>Costs</strong>
+          <table class="plan-costs">
+            {% for c in task.costs %}
+              <tr><td>{{ c.description ?: '—' }}</td><td class="plan-costs__src">{{ c.source }}</td><td class="plan-costs__amt">£{{ c.amount|number_format(2, '.', ',') }}</td></tr>
+            {% endfor %}
+            {% if task.costs|length > 1 %}<tr class="plan-costs__total"><td colspan="2">Total</td><td class="plan-costs__amt">£{{ task.costTotal|number_format(2, '.', ',') }}</td></tr>{% endif %}
+          </table>
+        </div>
+      {% endif %}
       {% if task.dependsOn|length %}
         <div class="plan-card__links">
           <strong>Depends on</strong>
@@ -74,6 +86,20 @@
       </div>
     </div>
   </details>
+{% endmacro %}
+
+{# A milestone header's cost totals by funding source code, then the overall total. All the
+   phase's tasks count, whatever the filters show. #}
+{% macro costs(bySource) %}
+  {% if bySource is not empty %}
+    {% set total = bySource|reduce((sum, v) => sum + v, 0) %}
+    <table class="plan-col__costs" aria-label="Costs by funding source">
+      {% for source, amount in bySource %}
+        <tr><th scope="row">{{ source ?: 'No code' }}</th><td>£{{ amount|number_format(0, '.', ',') }}</td></tr>
+      {% endfor %}
+      {% if bySource|length > 1 %}<tr class="plan-col__costs-total"><th scope="row">Total</th><td>£{{ total|number_format(0, '.', ',') }}</td></tr>{% endif %}
+    </table>
+  {% endif %}
 {% endmacro %}
 
 {% macro cell(tasks, board, today, milestone, stream) %}
@@ -108,7 +134,7 @@
   .plan-corner, .plan-lane { position: sticky; left: 0; z-index: 2; background: var(--bg); }
   .plan-col { position: sticky; top: 0; z-index: 3; }
   .plan-corner { top: 0; z-index: 4; }
-  .plan-scroll.is-scrolled .plan-col__desc { display: none; }
+  .plan-scroll.is-scrolled .plan-col__desc, .plan-scroll.is-scrolled .plan-col__costs { display: none; }
   .plan-scroll.is-scrolled .plan-col { box-shadow: 0 4px 8px -6px rgba(0,0,0,0.25); }
   .plan-col {
     background: #fff; border: 1px solid var(--border);
@@ -121,6 +147,10 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .plan-col__desc { font-size: 0.75rem; color: var(--muted); margin: 0.35rem 0 0; line-height: 1.4; }
+  .plan-col__costs { width: 100%; border-collapse: collapse; margin-top: 0.35rem; font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+  .plan-col__costs th { text-align: left; font-weight: 600; color: var(--muted); padding: 0.05rem 0; }
+  .plan-col__costs td { text-align: right; padding: 0.05rem 0; color: var(--black); }
+  .plan-col__costs-total th, .plan-col__costs-total td { border-top: 1px solid var(--border); color: var(--black); font-weight: 700; }
 
   .plan-lane { padding: 0.6rem 0.5rem 0 0; }
   .plan-lane__name { display: block; font-size: 0.8rem; font-weight: 700; color: var(--black); border-left: 4px solid var(--lane, var(--border)); padding-left: 0.5rem; }
@@ -149,6 +179,14 @@
   .plan-card__due.is-late { color: #b45309; }
   .plan-card__due.is-overdue { color: var(--red, #dc2626); }
   .plan-card__count { display: inline-flex; gap: 0.1rem; align-items: center; }
+  /* Far right of the meta row; when there's an assignee chip, that takes the auto margin and the cost sits just after it. */
+  .plan-card__cost { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .plan-card__who + .plan-card__cost { margin-left: 0; }
+  .plan-costs { width: 100%; border-collapse: collapse; font-size: 0.75rem; margin-top: 0.2rem; }
+  .plan-costs td { padding: 0.1rem 0; vertical-align: top; }
+  .plan-costs__src { padding: 0.1rem 0.4rem !important; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  .plan-costs__amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .plan-costs__total td { border-top: 1px solid var(--border); font-weight: 600; }
   .plan-card__who { margin-left: auto; padding: 0.05rem 0.4rem; border-radius: 999px; background: var(--teal); color: #fff; font-size: 0.65rem; font-weight: 600; white-space: nowrap; }
   .plan-flag--done { color: var(--teal-dk); }
   .plan-flag--blocked { color: #9ca3af; }
@@ -224,9 +262,10 @@
             </div>
           </div>
           {% if m.description %}<p class="plan-col__desc">{{ m.description|nl2br }}</p>{% endif %}
+          {{ _self.costs(costTotals[m.id] ?? []) }}
         </div>
       {% else %}
-        <div class="plan-col" style="--col: #94a3b8;"><h2 class="plan-col__band">Unscheduled</h2></div>
+        <div class="plan-col" style="--col: #94a3b8;"><h2 class="plan-col__band">Unscheduled</h2>{{ _self.costs(costTotals[0] ?? []) }}</div>
       {% endif %}
     {% endfor %}
 

@@ -100,6 +100,11 @@ class Task
     #[ORM\ManyToMany(targetEntity: Task::class, mappedBy: 'dependsOn')]
     private Collection $dependents;
 
+    /** @var Collection<int, TaskCost> */
+    #[ORM\OneToMany(targetEntity: TaskCost::class, mappedBy: 'task', cascade: ['persist'], orphanRemoval: true)]
+    #[ORM\OrderBy(['position' => 'ASC', 'id' => 'ASC'])]
+    private Collection $costs;
+
     #[ORM\Column(options: ['default' => 0])]
     private int $position = 0;
 
@@ -118,6 +123,7 @@ class Task
         $this->contacts   = new ArrayCollection();
         $this->dependsOn  = new ArrayCollection();
         $this->dependents = new ArrayCollection();
+        $this->costs      = new ArrayCollection();
     }
 
     public function getId(): ?int { return $this->id; }
@@ -238,6 +244,29 @@ class Task
     public function setAssignee(?User $assignee): static { $this->assignee = $assignee; return $this; }
 
     /** @return Collection<int, User> */
+    /** @return Collection<int, TaskCost> */
+    public function getCosts(): Collection { return $this->costs; }
+
+    public function addCost(TaskCost $cost): static
+    {
+        if (!$this->costs->contains($cost)) {
+            $this->costs->add($cost);
+        }
+        return $this;
+    }
+
+    public function removeCost(TaskCost $cost): static { $this->costs->removeElement($cost); return $this; }
+
+    /** Sum of the cost lines in pounds, as a 2dp string. */
+    public function getCostTotal(): string
+    {
+        $pence = 0;
+        foreach ($this->costs as $cost) {
+            $pence += (int) round((float) $cost->getAmount() * 100);
+        }
+        return number_format($pence / 100, 2, '.', '');
+    }
+
     public function getContacts(): Collection { return $this->contacts; }
 
     public function addContact(User $user): static
