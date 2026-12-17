@@ -1,6 +1,8 @@
 {#
   The task create/edit modal shared by the plan views. Any link with data-task-modal="Title"
   opens its href's form here; saving posts in the background and reloads the view at #task-N.
+  A task's discussion opens here too: adding a note shows the discussion again, refreshed, and
+  closing it afterwards reloads the view so the card's note count is current.
 #}
 <style>
   .plan-modal .pos-modal__box { width: min(760px, calc(100vw - 2rem)); padding: 1.25rem 1.5rem; }
@@ -20,6 +22,7 @@
   </div>
 </div>
 {{ include('admin/plan/_task_form_assets.html.twig') }}
+{{ include('admin/_note_mentions_script.html.twig') }}
 <script>
   (function () {
     // ── Task modal: "+ Task" and "Edit" open the form here instead of on its own page. ──
@@ -29,6 +32,12 @@
     let lastTrigger = null;
 
     function closeModal() {
+      const discussion = modalBody.querySelector('[data-discussion][data-changed]');
+      if (discussion) {
+        window.location.hash = 'task-' + discussion.dataset.taskId;
+        window.location.reload();
+        return;
+      }
       modal.style.display = 'none';
       modalBody.innerHTML = '';
       document.body.style.overflow = '';
@@ -38,8 +47,14 @@
     function showForm(html) {
       modalBody.innerHTML = html;
       initTaskForm(modalBody);
+      initNoteMentions(modalBody);
       const first = modalBody.querySelector('.flash--error') ? modalBody.querySelector('.flash--error') : modalBody.querySelector('#title');
       if (first && first.id === 'title') first.focus();
+      // A discussion: newest note in view, cursor in the box (unless there's an error to read).
+      const notes = modalBody.querySelector('.discussion__notes');
+      if (notes) notes.scrollTop = notes.scrollHeight;
+      const box = modalBody.querySelector('.discussion textarea');
+      if (box && !modalBody.querySelector('.discussion .flash--error')) box.focus();
       modalBody.scrollTop = 0;
       modal.querySelector('.pos-modal__box').scrollTop = 0;
     }

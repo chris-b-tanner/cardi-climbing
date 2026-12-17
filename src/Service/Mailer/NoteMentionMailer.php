@@ -24,6 +24,7 @@ class NoteMentionMailer
         Note::TYPE_ORDER    => 'sale',
         Note::TYPE_ASSET    => 'asset',
         Note::TYPE_PURCHASE_ORDER => 'purchase order',
+        Note::TYPE_TASK => 'task',
     ];
 
     public function __construct(

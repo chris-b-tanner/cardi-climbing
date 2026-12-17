@@ -1,0 +1,67 @@
+{#
+  A task's discussion (AdminPlanController::taskDiscussion, TaskDiscussion): the notes oldest
+  first, then a form to add one. The task's description sits at the top for context. Ticking "Email" sends it to everyone else involved, and their
+  email replies come back here as notes. Shown in the board's task modal (the form posts in the
+  background and the answer replaces this) or on its own page. data-changed tells the modal to
+  reload the board when it closes, so the card's note count is current. Styles and the "@" picker
+  are in _task_form_assets.html.twig and _note_mentions_script.html.twig.
+#}
+{% set others = involved|filter(u => u != app.user) %}
+<div class="discussion" data-discussion{{ changed ? ' data-changed' : '' }} data-task-id="{{ task.id }}">
+  <p class="discussion__task">
+    <strong>{{ task.title }}</strong>
+    <span>{{ task.milestone ? task.milestone.title : 'Unscheduled' }}{{ task.dueDate ? ' · due ' ~ task.dueDate|date('j M') : '' }}</span>
+  </p>
+  {% if task.description %}
+    <div class="discussion__desc">{{ task.description|checklist }}</div>
+  {% endif %}
+  <p class="discussion__people"><i class="bi bi-people" aria-hidden="true"></i>
+    {% if involved is empty %}Nobody's involved yet. Assign the task, link people to it, or @mention someone.
+    {% else %}{{ involved|map(u => u.displayName ?: u.email)|join(', ') }}{% endif %}
+  </p>
+
+  {% if message %}<div class="flash flash--success">{{ message }}</div>{% endif %}
+  {% if error %}<div class="flash flash--error">{{ error }}</div>{% endif %}
+
+  {% if notes is empty %}
+    <p class="discussion__empty">No notes yet. Start the discussion below.</p>
+  {% else %}
+    <ol class="discussion__notes">
+      {% for n in notes %}
+        <li class="discussion__note{{ n.addedBy == app.user ? ' is-mine' : '' }}">
+          <div class="discussion__meta">
+            <strong>{{ n.addedBy ? (n.addedBy.displayName ?: n.addedBy.email) : 'System' }}</strong>
+            <span>{{ n.createdAt|date('j M Y, H:i') }}</span>
+            {% if n.emailSubject %}<span class="discussion__emailed" title="Emailed to everyone involved"><i class="bi bi-envelope"></i> Emailed</span>{% endif %}
+            {% if (n.addedBy == app.user or is_granted('ROLE_OWNER')) and not n.emailSubject %}
+              <form method="post" action="{{ path('app_admin_note_delete', {id: n.id}) }}" class="discussion__delete" onsubmit="return confirm('Delete this note?');">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token('note_delete_' ~ n.id) }}">
+                <button type="submit" title="Delete this note" aria-label="Delete this note"><i class="bi bi-trash"></i></button>
+              </form>
+            {% endif %}
+          </div>
+          <div class="discussion__text">{{ n.content|linkify|nl2br }}</div>
+        </li>
+      {% endfor %}
+    </ol>
+  {% endif %}
+
+  <form method="post" action="{{ path('app_admin_plan_task_discussion', {id: task.id}) }}" class="discussion__form" data-task-form novalidate>
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token('plan_task_discussion_' ~ task.id) }}">
+    <div class="discussion__input">
+      <textarea id="note-content-plantask-{{ task.id }}" name="content" class="form-control note-mention-input" rows="4"
+                placeholder="Add a note… type @ to bring a team member in" aria-label="Note"
+                data-staff-url="{{ path('app_admin_note_staff_list') }}" data-current-user-id="{{ app.user.id }}">{{ draft }}</textarea>
+      <div class="note-mention-menu" role="listbox" style="display:none;"></div>
+      <div class="note-mention-ids"></div>
+    </div>
+    <div class="discussion__actions">
+      <label class="discussion__email">
+        <input type="checkbox" name="email" value="1">
+        Email it to everyone involved{% if others is not empty %} <span>({{ others|map(u => u.shortName)|join(', ') }})</span>{% endif %}
+      </label>
+      <button type="submit" class="btn btn--teal btn--sm">Add note</button>
+    </div>
+    <p class="form-hint discussion__hint">Email replies are added here and sent on to everyone else involved, so the discussion can carry on by email. Anyone @mentioned is added to the task.</p>
+  </form>
+</div>

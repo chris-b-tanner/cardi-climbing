@@ -6,7 +6,7 @@ use App\Repository\NoteRepository;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
-/** A note attachable to any of seven record types (see TYPE_* below), identified by noteableType + noteableId rather than a Doctrine association — there's no single target entity to point a ManyToOne at. */
+/** A note attachable to any of eight record types (see TYPE_* below), identified by noteableType + noteableId rather than a Doctrine association — there's no single target entity to point a ManyToOne at. */
 #[ORM\Entity(repositoryClass: NoteRepository::class)]
 #[ORM\Index(name: 'idx_note_email_ref', columns: ['email_ref'])]
 class Note
@@ -18,6 +18,8 @@ class Note
     public const TYPE_ORDER    = 'order';
     public const TYPE_ASSET    = 'asset';
     public const TYPE_PURCHASE_ORDER = 'purchase_order';
+    /** A plan task's discussion — see TaskDiscussion. */
+    public const TYPE_TASK = 'task';
 
     #[ORM\Id]
     #[ORM\GeneratedValue]
@@ -125,7 +127,7 @@ class Note
         return $this->noteableId;
     }
 
-    /** Sets noteableType/noteableId from whichever of the seven supported entity types this is. */
+    /** Sets noteableType/noteableId from whichever of the eight supported entity types this is. */
     public function setNoteable(object $entity): static
     {
         $this->noteableType = match (true) {
@@ -136,6 +138,7 @@ class Note
             $entity instanceof SalesOrder => self::TYPE_ORDER,
             $entity instanceof Asset => self::TYPE_ASSET,
             $entity instanceof PurchaseOrder => self::TYPE_PURCHASE_ORDER,
+            $entity instanceof Task => self::TYPE_TASK,
             default => throw new \InvalidArgumentException(sprintf('%s cannot carry a Note.', $entity::class)),
         };
         $this->noteableId = $entity->getId();

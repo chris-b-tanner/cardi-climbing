@@ -38,6 +38,36 @@
     .cost-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 6.5rem auto; }
     .cost-row > input[type=text]:first-of-type { grid-column: 1 / -1; }
   }
+  /* A task's discussion (_task_discussion.html.twig). */
+  .discussion__task { margin: 0 0 0.2rem; display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; }
+  .discussion__task span, .discussion__people { font-size: 0.8rem; color: var(--muted); }
+  .discussion__people { margin: 0 0 1rem; }
+  .discussion__desc { font-size: 0.85rem; line-height: 1.5; background: var(--bg); border-radius: var(--radius); padding: 0.6rem 0.8rem; margin: 0.5rem 0 0.6rem; max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; }
+  .discussion__desc p, .discussion__desc .checklist { margin: 0 0 0.4rem; }
+  .discussion__desc > :last-child { margin-bottom: 0; }
+  .discussion__desc .checklist { list-style: none; padding: 0; }
+  .discussion__desc .checklist__item { display: flex; gap: 0.4rem; align-items: baseline; }
+  .discussion__desc .checklist__item .bi { color: var(--muted); font-size: 0.85em; }
+  .discussion__desc .checklist__item.is-done .bi { color: var(--teal); }
+  .discussion__desc .checklist__item.is-done span { color: var(--muted); text-decoration: line-through; }
+  .discussion__empty { color: var(--muted); font-size: 0.9rem; margin: 0 0 1.25rem; }
+  .discussion__notes { list-style: none; margin: 0 0 1rem; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; max-height: 50vh; overflow-y: auto; }
+  .discussion__note { border-left: 3px solid var(--border); padding: 0.35rem 0 0.35rem 0.75rem; }
+  .discussion__note.is-mine { border-left-color: var(--teal); }
+  .discussion__meta { display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; font-size: 0.75rem; color: var(--muted); margin-bottom: 0.2rem; }
+  .discussion__meta strong { color: var(--black); font-size: 0.8rem; }
+  .discussion__emailed { color: var(--teal-dk); }
+  .discussion__delete { margin-left: auto; }
+  .discussion__delete button { border: 0; background: none; padding: 0; color: var(--muted); cursor: pointer; font-size: 0.8rem; }
+  .discussion__delete button:hover { color: var(--red); }
+  .discussion__text { font-size: 0.9rem; line-height: 1.5; overflow-wrap: anywhere; }
+  .discussion__input { position: relative; margin-bottom: 0.5rem; }
+  .discussion__input .note-mention-menu { position: absolute; left: 0; right: 0; top: 100%; z-index: 20; margin-top: 2px; max-height: 220px; overflow-y: auto; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 18px rgba(0,0,0,0.12); }
+  .discussion__actions { display: flex; gap: 0.75rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .discussion__email { display: flex; gap: 0.4rem; align-items: center; font-size: 0.85rem; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--black); margin: 0; cursor: pointer; }
+  .discussion__email input { width: 1rem; height: 1rem; accent-color: var(--teal); }
+  .discussion__email span { color: var(--muted); }
+  .discussion__hint { margin: 0.5rem 0 0; }
 </style>
 <script>
   // Wires up a task form inside root: the dependency filter and its count. Called on page load

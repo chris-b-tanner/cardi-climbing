@@ -12,6 +12,7 @@ use App\Repository\NoteRepository;
 use App\Repository\ProductRepository;
 use App\Repository\PurchaseOrderRepository;
 use App\Repository\SalesOrderRepository;
+use App\Repository\TaskRepository;
 use App\Repository\UserRepository;
 use App\Service\Mailer\ContactNoteMailer;
 use App\Service\Mailer\ContactQuickEmailMailer;
@@ -55,6 +56,7 @@ class AdminNoteController extends AbstractController
         private readonly ContactQuickEmailMailer $contactQuickEmailMailer,
         private readonly NoteMentionMailer $noteMentionMailer,
         private readonly ContactWatchMailer $contactWatchMailer,
+        private readonly TaskRepository $taskRepository,
     ) {}
 
     #[Route('/{noteableType}/{noteableId}', name: 'app_admin_note_add', requirements: ['noteableId' => '\d+'], methods: ['POST'])]
@@ -404,6 +406,7 @@ class AdminNoteController extends AbstractController
             Note::TYPE_ORDER => $this->salesOrderRepository->find($id),
             Note::TYPE_ASSET => $this->assetRepository->find($id),
             Note::TYPE_PURCHASE_ORDER => $this->purchaseOrderRepository->find($id),
+            Note::TYPE_TASK => $this->taskRepository->find($id),
         };
     }
 
@@ -417,6 +420,11 @@ class AdminNoteController extends AbstractController
             Note::TYPE_ORDER => $this->redirectToRoute('app_admin_sale_show', ['id' => $id]),
             Note::TYPE_ASSET => $this->redirectToRoute('app_admin_asset_show', ['id' => $id]),
             Note::TYPE_PURCHASE_ORDER => $this->redirectToRoute('app_admin_purchase_order_show', ['id' => $id]),
+            // Task notes are added through the plan's discussion (AdminPlanController::taskDiscussion);
+            // deleting one lands back on its task's board.
+            Note::TYPE_TASK => ($t = $this->taskRepository->find($id)) && $t->getBoard()
+                ? $this->redirect($this->generateUrl('app_admin_plan_board', ['id' => $t->getBoard()->getId()]) . '#task-' . $id)
+                : $this->redirectToRoute('app_admin_plan'),
         };
     }
 }

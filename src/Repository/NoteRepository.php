@@ -33,6 +33,50 @@ class NoteRepository extends ServiceEntityRepository
             ->getResult();
     }
 
+    /**
+     * A task's discussion, oldest first, so it reads as a conversation.
+     *
+     * @return Note[]
+     */
+    public function findForTask(int $taskId): array
+    {
+        return $this->createQueryBuilder('n')
+            ->addSelect('a')
+            ->leftJoin('n.addedBy', 'a')
+            ->where('n.noteableType = :type')
+            ->andWhere('n.noteableId = :id')
+            ->setParameter('type', Note::TYPE_TASK)
+            ->setParameter('id', $taskId)
+            ->orderBy('n.createdAt', 'ASC')
+            ->addOrderBy('n.id', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
+     * How many discussion notes each of these tasks has, for the board's cards; tasks with none are left out.
+     *
+     * @param int[] $taskIds
+     * @return array<int, int> task id => count
+     */
+    public function countForTasks(array $taskIds): array
+    {
+        if (!$taskIds) {
+            return [];
+        }
+        $rows = $this->createQueryBuilder('n')
+            ->select('n.noteableId AS id, COUNT(n.id) AS cnt')
+            ->where('n.noteableType = :type')
+            ->andWhere('n.noteableId IN (:ids)')
+            ->setParameter('type', Note::TYPE_TASK)
+            ->setParameter('ids', $taskIds)
+            ->groupBy('n.noteableId')
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_combine(array_map('intval', array_column($rows, 'id')), array_map('intval', array_column($rows, 'cnt')));
+    }
+
     public function countForNoteable(string $type, int $id): int
     {
         return (int) $this->createQueryBuilder('n')

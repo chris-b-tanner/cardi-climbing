@@ -7,9 +7,12 @@ use App\Entity\Milestone;
 use App\Entity\Task;
 use App\Entity\TaskCost;
 use App\Entity\User;
+use App\Entity\Note;
 use App\Repository\BoardRepository;
+use App\Repository\NoteRepository;
 use App\Repository\TaskRepository;
 use App\Repository\UserRepository;
+use App\Service\TaskDiscussion;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -39,7 +42,7 @@ class AdminPlanController extends AbstractController
     }
 
     #[Route('/{id}', name: 'app_admin_plan_board', requirements: ['id' => '\d+'])]
-    public function board(Request $request, Board $board, TaskRepository $taskRepository, BoardRepository $boardRepository): Response
+    public function board(Request $request, Board $board, TaskRepository $taskRepository, BoardRepository $boardRepository, NoteRepository $noteRepository): Response
     {
         [$tasks, $filters] = $this->filteredTasks($request, $board, $taskRepository);
         $filters['allBoards'] = $boardRepository->findBy([], ['createdAt' => 'ASC']);
@@ -58,6 +61,7 @@ class AdminPlanController extends AbstractController
             'hasNoStream'    => (bool) array_filter($cells, static fn (array $row) => isset($row[0])),
             'today'          => new \DateTimeImmutable('today'),
             'costTotals'     => $taskRepository->costTotalsByMilestone($board),
+            'noteCounts'     => $noteRepository->countForTasks(array_map(static fn (Task $t) => $t->getId(), $tasks)),
         ]);
     }
 
@@ -703,6 +707,66 @@ class AdminPlanController extends AbstractController
     }
 
     /**
+     * A task's discussion (see TaskDiscussion): its notes, oldest first, and a form to add one,
+     * optionally emailing it to everyone involved. The board opens it in the task modal (XHR gets
+     * just the discussion, and a post answers with it again, refreshed); a direct visit gets the
+     * full page.
+     */
+    #[Route('/tasks/{id}/discussion', name: 'app_admin_plan_task_discussion', requirements: ['id' => '\d+'], methods: ['GET', 'POST'])]
+    public function taskDiscussion(Request $request, Task $task, NoteRepository $noteRepository, TaskDiscussion $discussion): Response
+    {
+        $board = $task->getBoard();
+        if (!$board) {
+            throw $this->createNotFoundException('This task isn\'t on a plan.');
+        }
+        /** @var User $user */
+        $user = $this->getUser();
+
+        $error = $message = null;
+        $changed = false;
+        if ($request->isMethod('POST')) {
+            $content = trim((string) $request->request->get('content', ''));
+            if (!$this->isCsrfTokenValid('plan_task_discussion_' . $task->getId(), $request->request->get('_csrf_token'))) {
+                $error = 'Your session has expired. Reload the page and try again.';
+            } elseif ($content === '') {
+                $error = 'Write a note first.';
+            } else {
+                $result = $discussion->add($task, $user, $content, $request->request->all('mentions'), $request->request->getBoolean('email'));
+                $changed = true;
+                $names = static fn (array $users) => implode(', ', array_map(static fn (User $u) => $u->getDisplayName() ?: $u->getEmail(), $users));
+                $message = 'Note added.';
+                if ($result['added']) {
+                    $message .= ' ' . $names($result['added']) . (count($result['added']) === 1 ? ' is' : ' are') . ' now involved.';
+                }
+                if ($request->request->getBoolean('email')) {
+                    $message .= $result['emailed'] ? ' Emailed to ' . $names($result['emailed']) . '.' : ' Nobody else is involved yet, so no email went out.';
+                }
+                if ($result['failed']) {
+                    $error = 'The email to ' . $names($result['failed']) . ' couldn\'t be sent. The note is saved.';
+                }
+                if (!$request->isXmlHttpRequest()) {
+                    $this->addFlash('success', $message);
+                    if ($error) {
+                        $this->addFlash('error', $error);
+                    }
+                    return $this->redirectToRoute('app_admin_plan_task_discussion', ['id' => $task->getId()]);
+                }
+            }
+        }
+
+        return $this->render($request->isXmlHttpRequest() ? 'admin/plan/_task_discussion.html.twig' : 'admin/plan/task_discussion.html.twig', [
+            'board'    => $board,
+            'task'     => $task,
+            'notes'    => $noteRepository->findForTask($task->getId()),
+            'involved' => $discussion->involved($task),
+            'error'    => $error,
+            'message'  => $message,
+            'changed'  => $changed,
+            'draft'    => $error && !$changed ? (string) $request->request->get('content', '') : '',
+        ]);
+    }
+
+    /**
      * Ticks or unticks one to-do line in a task's description, from the board card's checklist
      * (XHR, JSON back). index is the item's position among the checklist lines, text what it said
      * when shown; if the description has changed since, nothing is saved and it answers 409 so the
@@ -773,6 +837,10 @@ class AdminPlanController extends AbstractController
             return $this->redirectToRoute('app_admin_plan_task_edit', ['id' => $task->getId()]);
         }
 
+        // Its discussion goes with it (notes point at their record by id, not a foreign key).
+        $em->createQuery('DELETE FROM ' . Note::class . ' n WHERE n.noteableType = :type AND n.noteableId = :id')
+            ->setParameters(['type' => Note::TYPE_TASK, 'id' => $task->getId()])
+            ->execute();
         $em->remove($task);
         $em->flush();
 

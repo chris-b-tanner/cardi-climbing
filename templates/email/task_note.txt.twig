@@ -1,0 +1,36 @@
+{# Plain-text version of a task discussion email (TaskNoteMailer); the HTML goes in the blank template. #}
+## {{ marker }} ##
+
+{{ note.content }}
+
+{{ author.displayName }}
+
+------------------------------------------------------------
+{{ task.title }}
+Status:      {{ task.statusLabel }}
+Phase:       {{ task.milestone ? task.milestone.title : 'Unscheduled' }}
+{% if task.stream %}Stream:      {{ task.stream.name }}
+{% endif %}{% if task.dueDate %}Deadline:    {{ task.dueDate|date('D j M Y') }}
+{% endif %}Assigned to: {{ task.assignee ? task.assignee.displayName : 'Nobody yet' }}
+Involved:    {{ involved|map(u => u.displayName)|join(', ') }}
+{% if task.description %}
+
+{{ task.description }}
+{% endif %}
+
+Open the task: {{ taskUrl }}
+{% if history is not empty %}
+
+------------------------------------------------------------
+EARLIER NOTES
+{% for n in history %}
+
+{{ n.addedBy ? n.addedBy.displayName : 'System' }}, {{ n.createdAt|date('j M Y, H:i') }}:
+{{ n.content }}
+{% endfor %}
+{% endif %}
+
+------------------------------------------------------------
+You're getting this because you're involved in this task. Reply to add to the discussion: your reply is saved on the task and sent to everyone else involved. Type @ and a team member's name to bring them in.
+
+{{ ref }}

@@ -10,6 +10,7 @@ use App\Repository\PurchaseOrderRepository;
 use App\Repository\EventRepository;
 use App\Repository\ProductRepository;
 use App\Repository\SalesOrderRepository;
+use App\Repository\TaskRepository;
 use App\Repository\UserRepository;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
@@ -24,6 +25,7 @@ class NoteableResolver
         private readonly SalesOrderRepository $salesOrderRepository,
         private readonly AssetRepository $assetRepository,
         private readonly PurchaseOrderRepository $purchaseOrderRepository,
+        private readonly TaskRepository $taskRepository,
         private readonly UrlGeneratorInterface $urlGenerator,
     ) {}
 
@@ -50,6 +52,7 @@ class NoteableResolver
             Note::TYPE_ORDER => $this->resolveOrder($id, $absolute),
             Note::TYPE_ASSET => $this->resolveAsset($id, $absolute),
             Note::TYPE_PURCHASE_ORDER => $this->resolvePurchaseOrder($id, $absolute),
+            Note::TYPE_TASK => $this->resolveTask($id, $absolute),
             default => ['label' => 'Unknown record', 'url' => null],
         };
     }
@@ -151,6 +154,19 @@ class NoteableResolver
         return [
             'label' => $purchaseOrder->getNumber() . ' — ' . $purchaseOrder->getSupplier()->getSupplierName(),
             'url'   => $this->url('app_admin_purchase_order_show', ['id' => $id], $absolute),
+        ];
+    }
+
+    private function resolveTask(int $id, bool $absolute): array
+    {
+        $task = $this->taskRepository->find($id);
+        if (!$task || !$task->getBoard()) {
+            return ['label' => 'Task #' . $id . ' (deleted)', 'url' => null];
+        }
+
+        return [
+            'label' => $task->getTitle() . ' — ' . $task->getBoard()->getName(),
+            'url'   => $this->url('app_admin_plan_board', ['id' => $task->getBoard()->getId()], $absolute) . '#task-' . $id,
         ];
     }
 

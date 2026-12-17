@@ -20,6 +20,7 @@ class NoteAssignmentMailer
         Note::TYPE_ORDER    => 'sale',
         Note::TYPE_ASSET    => 'asset',
         Note::TYPE_PURCHASE_ORDER => 'purchase order',
+        Note::TYPE_TASK => 'task',
     ];
 
     /** Capitalised noun used in the subject/title, e.g. "User action assigned to you" — distinct from TYPE_SINGULAR, which stays lowercase for the "View {type}" link. */
@@ -31,6 +32,7 @@ class NoteAssignmentMailer
         Note::TYPE_ORDER    => 'Sale',
         Note::TYPE_ASSET    => 'Asset',
         Note::TYPE_PURCHASE_ORDER => 'Purchase order',
+        Note::TYPE_TASK => 'Task',
     ];
 
     public function __construct(

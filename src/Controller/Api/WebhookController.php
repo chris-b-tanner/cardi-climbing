@@ -3,10 +3,12 @@
 namespace App\Controller\Api;
 
 use App\Repository\NoteRepository;
+use App\Repository\TaskRepository;
 use App\Repository\UserRepository;
 use App\Service\Mailer\EmailOpenTracking;
 use App\Service\Mailer\ContactReplyMailer;
 use App\Service\Mailer\ContactWatchMailer;
+use App\Service\TaskDiscussion;
 use App\Service\UserService;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -20,6 +22,10 @@ use Symfony\Component\Routing\Attribute\Route;
  * templates/email/bulk*.twig). A Gmail filter on that address auto-forwards any reply quoting it
  * to this same Postmark inbound endpoint — see inbound() below, which checks for that ref before
  * falling back to the generic from-email matching used for everything else forwarded here.
+ *
+ * Replies to a plan task's discussion emails come in the same way, carrying a signed
+ * "ywal-task-{id}-{sig}" ref instead (see TaskDiscussion). Those are checked first: see taskReply().
+ * The Gmail filter has to forward those too.
  */
 class WebhookController extends AbstractController
 {
@@ -42,6 +48,8 @@ class WebhookController extends AbstractController
         UserRepository $userRepository,
         ContactReplyMailer $contactReplyMailer,
         ContactWatchMailer $contactWatchMailer,
+        TaskDiscussion $taskDiscussion,
+        TaskRepository $taskRepository,
     ): JsonResponse {
         if (!hash_equals($this->webhookSecret, $secret)) {
             return new JsonResponse(['error' => 'Unauthorized'], 401);
@@ -54,6 +62,13 @@ class WebhookController extends AbstractController
         }
 
         $textBody = trim($payload['TextBody'] ?? '');
+
+        // A reply to a task discussion email: the ref may only be in the quoted HTML if the reply was
+        // written in HTML, so both bodies are searched.
+        $taskId = $taskDiscussion->taskIdFromRef($textBody . "\n" . strip_tags((string) ($payload['HtmlBody'] ?? '')));
+        if ($taskId !== null) {
+            return $this->taskReply($payload, $textBody, $taskId, $taskDiscussion, $taskRepository, $userService);
+        }
 
         $trackedUserId = $this->extractTrackedUserId($textBody);
         if ($trackedUserId !== null) {
@@ -159,6 +174,63 @@ class WebhookController extends AbstractController
         $em->flush();
 
         return new JsonResponse(['status' => 'recorded', 'id' => $note->getId()]);
+    }
+
+    /**
+     * Adds a reply to a task discussion email to the task as a note, and sends it to everyone else
+     * involved (TaskDiscussion::add()). Only a team member's reply counts; anything else, including an
+     * autoresponder's, gets a 200 so Postmark doesn't retry it, and is dropped.
+     */
+    private function taskReply(array $payload, string $textBody, int $taskId, TaskDiscussion $taskDiscussion, TaskRepository $taskRepository, UserService $userService): JsonResponse
+    {
+        $task = $taskRepository->find($taskId);
+        if ($task === null || $task->getBoard() === null) {
+            return new JsonResponse(['status' => 'ignored', 'reason' => 'task not found']);
+        }
+
+        if ($this->isAutoReply($payload)) {
+            return new JsonResponse(['status' => 'ignored', 'reason' => 'automatic reply']);
+        }
+
+        $original  = $this->parseForwardedSender($textBody);
+        $fromEmail = $original['email'] ?? strtolower(trim($payload['FromFull']['Email'] ?? $payload['From'] ?? ''));
+        $user      = $fromEmail !== '' ? $userService->findExistingByEmail($fromEmail) : null;
+        // Our own task email coming back round (say the inbox is also someone's address) mustn't loop.
+        if ($taskDiscussion->isOwnAddress($fromEmail)) {
+            return new JsonResponse(['status' => 'ignored', 'reason' => 'our own email']);
+        }
+        if ($user === null || !$user->isStaff()) {
+            return new JsonResponse(['status' => 'ignored', 'reason' => 'not a team member']);
+        }
+
+        // Postmark's own cut of the reply is best when there's no forwarding wrapper; otherwise cut ours.
+        $stripped = trim((string) ($payload['StrippedTextReply'] ?? ''));
+        $body     = $original === null && $stripped !== '' ? $stripped : $this->stripForwardHeader($textBody);
+        $reply    = $taskDiscussion->replyText($body);
+        if ($reply === '') {
+            return new JsonResponse(['status' => 'ignored', 'reason' => 'empty reply']);
+        }
+
+        $result = $taskDiscussion->add($task, $user, $reply, null, true, trim($payload['Subject'] ?? '') ?: null);
+
+        return new JsonResponse(['status' => 'noted', 'task' => $task->getId(), 'note' => $result['note']->getId(), 'emailed' => count($result['emailed'])]);
+    }
+
+    /** An out-of-office or other automatic answer, going by its headers and subject. */
+    private function isAutoReply(array $payload): bool
+    {
+        foreach ($payload['Headers'] ?? [] as $header) {
+            $name  = strtolower((string) ($header['Name'] ?? ''));
+            $value = strtolower(trim((string) ($header['Value'] ?? '')));
+            // Not "auto-forwarded": that's how a reply arrives from the inbox's own forwarding.
+            if (($name === 'auto-submitted' && (str_starts_with($value, 'auto-replied') || str_starts_with($value, 'auto-generated')))
+                || in_array($name, ['x-autoreply', 'x-autorespond'], true)
+                || ($name === 'precedence' && in_array($value, ['auto_reply', 'bulk', 'junk', 'list'], true))) {
+                return true;
+            }
+        }
+
+        return (bool) preg_match('/^(auto(matic)?[ -]?reply|out of (the )?office|auto:|ateb awtomatig)/i', trim((string) ($payload['Subject'] ?? '')));
     }
 
     private function parseForwardedSender(string $text): ?array
