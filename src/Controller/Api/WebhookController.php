@@ -11,6 +11,7 @@ use App\Service\Mailer\ContactWatchMailer;
 use App\Service\TaskDiscussion;
 use App\Service\UserService;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -24,7 +25,7 @@ use Symfony\Component\Routing\Attribute\Route;
  * falling back to the generic from-email matching used for everything else forwarded here.
  *
  * Replies to a plan task's discussion emails come in the same way, carrying a signed
- * "ywal-task-{id}-{sig}" ref instead (see TaskDiscussion). Those are checked first: see taskReply().
+ * "ywal-task-{task}-{recipient}-{sig}" ref instead (see TaskDiscussion). Those are checked first: see taskReply().
  * The Gmail filter has to forward those too.
  */
 class WebhookController extends AbstractController
@@ -50,6 +51,7 @@ class WebhookController extends AbstractController
         ContactWatchMailer $contactWatchMailer,
         TaskDiscussion $taskDiscussion,
         TaskRepository $taskRepository,
+        LoggerInterface $logger,
     ): JsonResponse {
         if (!hash_equals($this->webhookSecret, $secret)) {
             return new JsonResponse(['error' => 'Unauthorized'], 401);
@@ -65,9 +67,16 @@ class WebhookController extends AbstractController
 
         // A reply to a task discussion email: the ref may only be in the quoted HTML if the reply was
         // written in HTML, so both bodies are searched.
-        $taskId = $taskDiscussion->taskIdFromRef($textBody . "\n" . strip_tags((string) ($payload['HtmlBody'] ?? '')));
-        if ($taskId !== null) {
-            return $this->taskReply($payload, $textBody, $taskId, $taskDiscussion, $taskRepository, $userService);
+        $taskRef = $taskDiscussion->parseRef($textBody . "\n" . strip_tags((string) ($payload['HtmlBody'] ?? '')));
+        if ($taskRef !== null) {
+            $result = $this->taskReply($payload, $textBody, $taskRef, $taskDiscussion, $taskRepository, $userService, $userRepository);
+            $data = json_decode($result->getContent(), true);
+            if (($data['status'] ?? '') === 'ignored') {
+                $logger->warning('Task reply not added: {reason}', ['reason' => $data['reason'] ?? '?', 'ref' => $taskRef, 'from' => $payload['FromFull']['Email'] ?? $payload['From'] ?? null, 'subject' => $payload['Subject'] ?? null]);
+            } else {
+                $logger->info('Task reply added', ['ref' => $taskRef, 'note' => $data['note'] ?? null]);
+            }
+            return $result;
         }
 
         $trackedUserId = $this->extractTrackedUserId($textBody);
@@ -178,12 +187,16 @@ class WebhookController extends AbstractController
 
     /**
      * Adds a reply to a task discussion email to the task as a note, and sends it to everyone else
-     * involved (TaskDiscussion::add()). Only a team member's reply counts; anything else, including an
-     * autoresponder's, gets a 200 so Postmark doesn't retry it, and is dropped.
+     * involved (TaskDiscussion::add()). It's credited to the sender if they're on the team; if not
+     * (a reply from another address, or one the inbox's forwarding shows as from itself), to the
+     * team member the ref says it was sent to. Anything else, an autoresponder's included, gets a
+     * 200 so Postmark doesn't retry it, and is dropped (and logged by inbound()).
+     *
+     * @param array{task: int, user: ?int} $ref
      */
-    private function taskReply(array $payload, string $textBody, int $taskId, TaskDiscussion $taskDiscussion, TaskRepository $taskRepository, UserService $userService): JsonResponse
+    private function taskReply(array $payload, string $textBody, array $ref, TaskDiscussion $taskDiscussion, TaskRepository $taskRepository, UserService $userService, UserRepository $userRepository): JsonResponse
     {
-        $task = $taskRepository->find($taskId);
+        $task = $taskRepository->find($ref['task']);
         if ($task === null || $task->getBoard() === null) {
             return new JsonResponse(['status' => 'ignored', 'reason' => 'task not found']);
         }
@@ -194,14 +207,16 @@ class WebhookController extends AbstractController
 
         $original  = $this->parseForwardedSender($textBody);
         $fromEmail = $original['email'] ?? strtolower(trim($payload['FromFull']['Email'] ?? $payload['From'] ?? ''));
-        $user      = $fromEmail !== '' ? $userService->findExistingByEmail($fromEmail) : null;
-        // Our own task email coming back round (say the inbox is also someone's address) mustn't loop.
-        if ($taskDiscussion->isOwnAddress($fromEmail)) {
-            return new JsonResponse(['status' => 'ignored', 'reason' => 'our own email']);
+        $fromOwn   = $taskDiscussion->isOwnAddress($fromEmail);
+        $user      = $fromEmail !== '' && !$fromOwn ? $userService->findExistingByEmail($fromEmail) : null;
+        if ($user === null || !$user->isStaff()) {
+            $user = $ref['user'] !== null ? $userRepository->find($ref['user']) : null;
         }
         if ($user === null || !$user->isStaff()) {
-            return new JsonResponse(['status' => 'ignored', 'reason' => 'not a team member']);
+            return new JsonResponse(['status' => 'ignored', 'reason' => $fromOwn ? 'from our own address, and no recipient in the ref' : 'not from a team member']);
         }
+        // Our own task email coming back round unanswered (say the inbox is also someone's address)
+        // mustn't loop: a real reply has text above the quoted email, so it's caught below as empty.
 
         // Postmark's own cut of the reply is best when there's no forwarding wrapper; otherwise cut ours.
         $stripped = trim((string) ($payload['StrippedTextReply'] ?? ''));

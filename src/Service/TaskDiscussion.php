@@ -24,7 +24,8 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  *   Nobody sees anyone else's address, and "reply all" can't skip the task.
  * - Without email, the people mentioned get the usual mention email (NoteMentionMailer).
  *
- * Replies: each email carries a signed "ywal-task-{id}-{sig}" ref line (ref()). A reply goes to the
+ * Replies: each email carries a signed "ywal-task-{task id}-{recipient id}-{sig}" ref line (ref()),
+ * so a reply names both the task and who it was sent to. A reply goes to the
  * usual inbox, which forwards it to Postmark's inbound webhook like the contact replies
  * (WebhookController::inbound()). The ref finds the task. Only a team member's reply is accepted.
  * replyText() cuts the quoted email below the new text, and the reply goes through add() with email
@@ -90,7 +91,7 @@ class TaskDiscussion
                     continue;
                 }
                 try {
-                    $this->taskNoteMailer->send($task, $note, $author, $recipient, $history, $involved, $this->subjectFor($task), $this->ref($task));
+                    $this->taskNoteMailer->send($task, $note, $author, $recipient, $history, $involved, $this->subjectFor($task), $this->ref($task, $recipient));
                     $emailed[] = $recipient;
                 } catch (\Throwable $e) {
                     $this->logger->error('Task note email to {email} failed: {message}', ['email' => $recipient->getEmail(), 'message' => $e->getMessage(), 'task' => $task->getId()]);
@@ -146,21 +147,32 @@ class TaskDiscussion
         return 'Task: ' . $task->getTitle();
     }
 
-    /** The line in each task email that brings a reply back to this task. Signed, so it can't be guessed for another task. */
-    public function ref(Task $task): string
+    /**
+     * The line in a task email that brings a reply back to this task, naming who it was sent to so
+     * the reply can be credited to them even when it arrives from another address. Signed, so it
+     * can't be made up for another task or person.
+     */
+    public function ref(Task $task, User $recipient): string
     {
-        return 'ywal-task-' . $task->getId() . '-' . $this->signature($task->getId());
+        return sprintf('ywal-task-%d-%d-%s', $task->getId(), $recipient->getId(), $this->signature($task->getId(), $recipient->getId()));
     }
 
-    /** The task id from a ref anywhere in this text, or null if there's none or its signature is wrong. */
-    public function taskIdFromRef(string $text): ?int
+    /**
+     * The task (and, from refs carrying one, the recipient) named by a correctly signed ref anywhere
+     * in this text, or null. Also reads the first emails' "ywal-task-{id}-{sig}", which had no recipient.
+     *
+     * @return array{task: int, user: ?int}|null
+     */
+    public function parseRef(string $text): ?array
     {
-        if (!preg_match_all('/ywal-task-(\d+)-([a-f0-9]{10})/i', $text, $matches, PREG_SET_ORDER)) {
+        if (!preg_match_all('/ywal-task-(\d+)-(?:(\d+)-)?([a-f0-9]{10})\b/i', $text, $matches, PREG_SET_ORDER)) {
             return null;
         }
         foreach ($matches as $m) {
-            if (hash_equals($this->signature((int) $m[1]), strtolower($m[2]))) {
-                return (int) $m[1];
+            $taskId = (int) $m[1];
+            $userId = $m[2] !== '' ? (int) $m[2] : null;
+            if (hash_equals($this->signature($taskId, $userId), strtolower($m[3]))) {
+                return ['task' => $taskId, 'user' => $userId];
             }
         }
 
@@ -171,7 +183,7 @@ class TaskDiscussion
      * Just the new text of an emailed reply: everything above the quoted original. Stops at our
      * own marker line, an "On … wrote:" line (also when Gmail wraps it onto two lines, and the Welsh
      * "Ar … ysgrifennodd …:"), Outlook's "From:/Sent:" header or "Original Message" line, or a "-- "
-     * signature. Quoted ("> ") lines are dropped.
+     * signature. Quoted ("> ") lines and any stray ref line are dropped.
      */
     public function replyText(string $body): string
     {
@@ -190,7 +202,7 @@ class TaskDiscussion
                 || preg_match('/^_{10,}$/', $t)) {
                 break;
             }
-            if (str_starts_with($t, '>')) {
+            if (str_starts_with($t, '>') || preg_match('/^ywal-task-[\d-]+[a-f0-9]{10}$/i', $t)) {
                 continue;
             }
             $out[] = rtrim($line);
@@ -226,8 +238,8 @@ class TaskDiscussion
         return array_values($found);
     }
 
-    private function signature(int $taskId): string
+    private function signature(int $taskId, ?int $userId = null): string
     {
-        return substr(hash_hmac('sha256', 'task-reply-' . $taskId, $this->secret), 0, 10);
+        return substr(hash_hmac('sha256', 'task-reply-' . $taskId . ($userId !== null ? '-' . $userId : ''), $this->secret), 0, 10);
     }
 }
