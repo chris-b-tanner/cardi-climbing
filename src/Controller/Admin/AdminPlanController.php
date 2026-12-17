@@ -30,6 +30,8 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[IsGranted('ROLE_TEAM')]
 class AdminPlanController extends AbstractController
 {
+    public function __construct(private readonly NoteRepository $noteRepository) {}
+
     #[Route('', name: 'app_admin_plan')]
     public function index(BoardRepository $boardRepository): Response
     {
@@ -1189,6 +1191,8 @@ class AdminPlanController extends AbstractController
             'costSources' => $taskRepository->findCostSources(),
             'costTypes'   => $taskRepository->findCostTypes(),
             'team'       => $userRepository->findTeam('firstName'),
+            // Shown beside the modal's title, linking to the discussion.
+            'noteCount'  => $task->getId() ? $this->noteRepository->countForNoteable(Note::TYPE_TASK, $task->getId()) : 0,
         ], new Response(status: $error ? 422 : 200));
     }
 

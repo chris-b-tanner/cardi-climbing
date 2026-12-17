@@ -27,6 +27,12 @@
   dependsOn: (copyFrom ?? null) ? copyFrom.dependsOn|map(t => t.id) : task.dependsOn|map(t => t.id),
 } %}
 
+{# The discussion's size, with a way into it: the modal moves this up beside its title. #}
+{% if not isNew and noteCount %}
+  <a href="{{ path('app_admin_plan_task_discussion', {id: task.id}) }}" class="task-comments" data-task-modal="Discussion" data-modal-extra
+     title="Open the discussion"><i class="bi bi-chat-left-text" aria-hidden="true"></i> {{ noteCount }} {{ noteCount == 1 ? 'comment' : 'comments' }}</a>
+{% endif %}
+
 {% if error %}<div class="flash flash--error">{{ error }}</div>{% endif %}
 
 <form method="post" action="{{ isNew ? path('app_admin_plan_task_new', {id: board.id}) : path('app_admin_plan_task_edit', {id: task.id}) }}" novalidate data-task-form>

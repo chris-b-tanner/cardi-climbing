@@ -19,7 +19,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  *
  * Adding a note (add()):
  * - Anyone "@"-mentioned who isn't involved yet is linked to the task, so they're in from then on.
- * - Emailing it links the author too, so they hear the replies. Everyone involved except the author
+ * - The author is linked too, emailed or not, so they hear the replies. Emailed, everyone involved except the author
  *   gets their own copy (TaskNoteMailer): the note, a summary of the task and every earlier note.
  *   Nobody sees anyone else's address, and "reply all" can't skip the task.
  * - Without email, the people mentioned get the usual mention email (NoteMentionMailer).
@@ -65,8 +65,8 @@ class TaskDiscussion
                 $added[] = $user;
             }
         }
-        // Whoever emails the discussion hears the replies.
-        if ($email && $author->isStaff() && !$this->isInvolved($task, $author)) {
+        // Whoever adds to the discussion, emailed or not, is involved from then on, so they hear the replies.
+        if ($author->isStaff() && !$this->isInvolved($task, $author)) {
             $task->addContact($author);
         }
 

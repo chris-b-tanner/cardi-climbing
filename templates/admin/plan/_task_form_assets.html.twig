@@ -38,6 +38,11 @@
     .cost-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 6.5rem auto; }
     .cost-row > input[type=text]:first-of-type { grid-column: 1 / -1; }
   }
+  /* "N comments" on the edit form, beside the modal's title (or at the top of the full page). */
+  .task-comments { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0.6rem; border-radius: 999px; background: var(--teal); color: #fff; font-size: 0.8rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .task-comments:hover, .task-comments:focus-visible { background: var(--teal-dk); color: #fff; }
+  .task-comments { margin: 0 0 0.75rem; }
+  #task-modal-extra .task-comments { margin: 0; }
   /* A task's discussion (_task_discussion.html.twig). */
   .discussion__task { margin: 0 0 0.2rem; display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; }
   .discussion__task span, .discussion__people { font-size: 0.8rem; color: var(--muted); }
