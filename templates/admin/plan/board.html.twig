@@ -194,6 +194,8 @@
   /* Far right of the meta row; when there's an assignee chip, that takes the auto margin and the cost sits just after it. */
   /* Golden yellow pill, shaped like the assignee chip; dark text keeps it readable. */
   .plan-card__desc p { margin: 0 0 0.5rem; }
+  /* Long links cut short with an ellipsis; the link itself still goes to the full address. */
+  .plan-card__desc a { display: inline-block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
   .plan-card__desc .checklist { list-style: none; margin: 0 0 0.5rem; padding: 0; }
   .plan-card__desc .checklist__item { display: flex; gap: 0.4rem; align-items: baseline; padding: 0.1rem 0; }
   .plan-card__desc .checklist__item .bi { color: var(--muted); font-size: 0.85em; flex-shrink: 0; }
