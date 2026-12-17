@@ -98,7 +98,7 @@
       <input type="text" name="costs[{{ index }}][type]" class="form-control cost-row__code" maxlength="20" placeholder="Type" aria-label="Cost type" value="{{ row.type ?? '' }}" list="cost-types" autocomplete="off" data-cost-upper>
       <span class="cost-row__amount">
         <span aria-hidden="true">£</span>
-        <input type="text" name="costs[{{ index }}][amount]" class="form-control" inputmode="decimal" placeholder="0.00" aria-label="Amount in pounds" value="{{ row.amount ?? '' }}" autocomplete="off" data-cost-amount>
+        <input type="text" name="costs[{{ index }}][amount]" class="form-control" inputmode="decimal" placeholder="0" aria-label="Amount in pounds" value="{{ row.amount ?? '' }}" autocomplete="off" data-cost-amount>
       </span>
       <button type="button" class="btn btn--ghost btn--sm cost-row__remove" title="Remove this cost" aria-label="Remove this cost" data-cost-remove><i class="bi bi-x-lg"></i></button>
     </div>

@@ -9,7 +9,7 @@
   titles open the task modal. (Internally a cost's code is TaskCost::$source.)
 #}
 
-{% macro gbp(pence) %}£{{ (pence / 100)|number_format(2, '.', ',') }}{% endmacro %}
+{% macro gbp(pence) %}£{{ (pence / 100)|number_format(0, '.', ',') }}{% endmacro %}
 {% macro label(key, noneLabel) %}{% if key == '' %}<span class="budget-nocode">{{ noneLabel }}</span>{% else %}{{ key }}{% endif %}{% endmacro %}
 
 {# Totals for one dimension (codes or types): lines, tasks, share and total, each name a filter link. #}
@@ -191,7 +191,7 @@
                   <td>{% if t.milestone %}<span class="budget-phase" style="background:{{ t.milestone.color ?: 'var(--teal)' }};"></span>{{ t.milestone.title }}{% else %}<span class="muted">Unscheduled</span>{% endif %}</td>
                   <td>{{ t.stream ? t.stream.name : '—' }}</td>
                   <td style="white-space:nowrap;">{{ t.dueDate ? t.dueDate|date('j M Y') : '—' }}</td>
-                  <td class="num">£{{ c.amount|number_format(2, '.', ',') }}</td>
+                  <td class="num">£{{ c.amount|number_format(0, '.', ',') }}</td>
                 </tr>
               {% endfor %}
             </tbody>

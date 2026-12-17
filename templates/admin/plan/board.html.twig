@@ -36,7 +36,7 @@
           {% set a = task.assignee %}
           <span class="plan-card__who" title="Assigned to {{ a.displayName ?: a.email }}">{{ a.shortName }}</span>
         {% endif %}
-        {% if task.costs|length %}<span class="plan-card__cost" title="Costs: {{ task.costs|map(c => '£' ~ c.amount|number_format(2, '.', ',') ~ (c.source ? ' ' ~ c.source : '') ~ (c.type ? ' ' ~ c.type : ''))|join(', ') }}">£{{ task.costTotal|number_format(0, '.', ',') }}</span>{% endif %}
+        {% if task.costs|length %}<span class="plan-card__cost" title="Costs: {{ task.costs|map(c => '£' ~ c.amount|number_format(0, '.', ',') ~ (c.source ? ' ' ~ c.source : '') ~ (c.type ? ' ' ~ c.type : ''))|join(', ') }}">£{{ task.costTotal|number_format(0, '.', ',') }}</span>{% endif %}
       </span>
     </summary>
     <div class="plan-card__body">
@@ -67,9 +67,9 @@
           <strong>Costs</strong>
           <table class="plan-costs">
             {% for c in task.costs %}
-              <tr><td>{{ c.description ?: '—' }}</td><td class="plan-costs__src">{{ c.source }}</td><td class="plan-costs__src">{{ c.type }}</td><td class="plan-costs__amt">£{{ c.amount|number_format(2, '.', ',') }}</td></tr>
+              <tr><td>{{ c.description ?: '—' }}</td><td class="plan-costs__src">{{ c.source }}</td><td class="plan-costs__src">{{ c.type }}</td><td class="plan-costs__amt">£{{ c.amount|number_format(0, '.', ',') }}</td></tr>
             {% endfor %}
-            {% if task.costs|length > 1 %}<tr class="plan-costs__total"><td colspan="3">Total</td><td class="plan-costs__amt">£{{ task.costTotal|number_format(2, '.', ',') }}</td></tr>{% endif %}
+            {% if task.costs|length > 1 %}<tr class="plan-costs__total"><td colspan="3">Total</td><td class="plan-costs__amt">£{{ task.costTotal|number_format(0, '.', ',') }}</td></tr>{% endif %}
           </table>
         </div>
       {% endif %}

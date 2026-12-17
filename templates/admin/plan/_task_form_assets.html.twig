@@ -88,7 +88,7 @@
       const costList = costs.querySelector('[data-cost-list]');
       const template = costs.querySelector('[data-cost-template]');
       const total = costs.querySelector('[data-cost-total]');
-      const money = new Intl.NumberFormat('en-GB', {style: 'currency', currency: 'GBP'});
+      const money = new Intl.NumberFormat('en-GB', {style: 'currency', currency: 'GBP', maximumFractionDigits: 0});
       const updateTotal = function () {
         let pence = 0, lines = 0;
         costList.querySelectorAll('[data-cost-amount]').forEach(function (input) {

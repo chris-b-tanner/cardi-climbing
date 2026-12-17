@@ -1035,7 +1035,7 @@ class AdminPlanController extends AbstractController
             'costRows'   => $request?->isMethod('POST')
                 ? $this->postedCostRows($request)
                 : $task->getCosts()->map(static fn (TaskCost $c) => [
-                    'id' => $c->getId(), 'description' => $c->getDescription() ?? '', 'source' => $c->getSource() ?? '', 'type' => $c->getType() ?? '', 'amount' => $c->getAmount(),
+                    'id' => $c->getId(), 'description' => $c->getDescription() ?? '', 'source' => $c->getSource() ?? '', 'type' => $c->getType() ?? '', 'amount' => preg_replace('/\.00$/', '', $c->getAmount()),
                 ])->getValues(),
             'costSources' => $taskRepository->findCostSources(),
             'costTypes'   => $taskRepository->findCostTypes(),
