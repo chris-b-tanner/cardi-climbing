@@ -15,7 +15,7 @@ use Twig\Environment;
 
 /**
  * One copy of a task discussion note for one person involved (see TaskDiscussion): the new note,
- * a summary of the task, and every earlier note, newest first. It comes from the usual address
+ * a summary of the task, and every earlier note, oldest first. It comes from the usual address
  * under the author's name, so a reply goes to the inbox that forwards it to the inbound webhook.
  * The ref line at the foot brings the reply back to the task. Every note on a task uses the same
  * subject and a References header naming the task, so mail clients thread them. The headers also
@@ -31,7 +31,7 @@ class TaskNoteMailer
     ) {}
 
     /**
-     * @param Note[] $history Earlier notes, newest first.
+     * @param Note[] $history Earlier notes, oldest first.
      * @param User[] $involved Everyone the note goes to, the author included, for the summary.
      */
     public function send(Task $task, Note $note, User $author, User $recipient, array $history, array $involved, string $subject, string $ref): void
