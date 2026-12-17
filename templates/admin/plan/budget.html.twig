@@ -3,14 +3,17 @@
 
 {#
   The plan's costs (AdminPlanController::budget), two ways: by code (where it could be funded from)
-  and by type (what kind of spend). Totals for each, code × type and code × phase grids, then every
-  cost line grouped by code. Amounts arrive in pence. Every task counts, done or not. Clicking a
+  and by type (what kind of spend). Totals for each, code × type and code × phase grids, a month-by-month view, then every
+  cost line grouped by code (also as a CSV: budgetCsv). Each card prints on its own. Amounts arrive in pence. Every task counts, done or not. Clicking a
   code or type narrows the line list (?code= / ?type=, '-' for none set; the two combine); task
   titles open the task modal. (Internally a cost's code is TaskCost::$source.)
 #}
 
 {% macro gbp(pence) %}£{{ (pence / 100)|number_format(0, '.', ',') }}{% endmacro %}
 {% macro label(key, noneLabel) %}{% if key == '' %}<span class="budget-nocode">{{ noneLabel }}</span>{% else %}{{ key }}{% endif %}{% endmacro %}
+
+{# Prints just the card it sits in (the script below hides the rest while printing). #}
+{% macro print_btn() %}<button type="button" class="btn btn--ghost btn--sm budget-print" data-print-card title="Print this section"><i class="bi bi-printer"></i> Print</button>{% endmacro %}
 
 {# Totals for one dimension (codes or types): lines, tasks, share and total, each name a filter link. #}
 {% macro totals(rows, total, param, current, noneLabel, linkParams) %}
@@ -103,11 +106,15 @@
   .budget-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0 1.5rem; }
   .budget-pair > .budget-section { min-width: 0; }
   .budget-table tr.is-current > td:first-child a { color: var(--teal-dk); text-decoration: underline; }
+  .budget-actions { margin-left: auto; display: inline-flex; gap: 0.4rem; }
+  .budget-actions .btn { font-size: 0.75rem; }
   .budget-key { font-weight: 600; font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
   @media print {
     .plan-views, .page-header .btn-row, .budget-print, .admin-sidebar, .admin-topbar { display: none !important; }
     .admin-shell { display: block !important; }
     .card { box-shadow: none; border: 1px solid #ddd; break-inside: avoid; }
+    body.is-printing-card .budget-section:not(.is-printing) { display: none !important; }
+    body.is-printing-card .budget-pair { display: block; }
     a { color: inherit !important; text-decoration: none !important; }
   }
 </style>
@@ -123,20 +130,18 @@
 
   <div class="budget-pair">
     <div class="budget-section card">
-      <h2>By code <small>{{ _self.gbp(total) }} in all, across {{ byCode|length }} {{ byCode|length == 1 ? 'code' : 'codes' }}</small>
-        <button type="button" class="btn btn--ghost btn--sm budget-print" style="margin-left:auto;" onclick="window.print()"><i class="bi bi-printer"></i> Print</button>
-      </h2>
+      <h2>By code <small>{{ _self.gbp(total) }} in all, across {{ byCode|length }} {{ byCode|length == 1 ? 'code' : 'codes' }}</small><span class="budget-actions">{{ _self.print_btn() }}</span></h2>
       {{ _self.totals(byCode, total, 'code', onlyCode, 'No code', {id: board.id, type: typeParam}) }}
     </div>
 
     <div class="budget-section card">
-      <h2>By type <small>across {{ byType|length }} {{ byType|length == 1 ? 'type' : 'types' }}</small></h2>
+      <h2>By type <small>across {{ byType|length }} {{ byType|length == 1 ? 'type' : 'types' }}</small><span class="budget-actions">{{ _self.print_btn() }}</span></h2>
       {{ _self.totals(byType, total, 'type', onlyType, 'No type', {id: board.id, code: codeParam}) }}
     </div>
   </div>
 
   <div class="budget-section card">
-    <h2>By code and type</h2>
+    <h2>By code and type<span class="budget-actions">{{ _self.print_btn() }}</span></h2>
     {% set typeCols = [] %}
     {% for key, r in byType %}
       {% set typeCols = typeCols|merge([{key: key ~ '', label: key == '' ? '<span class="budget-nocode">No type</span>' : key|e}]) %}
@@ -145,12 +150,53 @@
   </div>
 
   <div class="budget-section card">
-    <h2>By code and phase <small>when the money is needed</small></h2>
+    <h2>By code and phase <small>when the money is needed</small><span class="budget-actions">{{ _self.print_btn() }}</span></h2>
     {% set phaseCols = [] %}
     {% for id, m in phases %}
       {% set phaseCols = phaseCols|merge([{key: id, label: m ? m.title|e : 'Unscheduled', color: m ? (m.color ?: 'var(--teal)') : null}]) %}
     {% endfor %}
     {{ _self.grid(byCode, codePhase, phaseCols, byPhase, total) }}
+  </div>
+
+  <div class="budget-section card">
+    <h2>By month <small>by each task's deadline, or its phase's end if it has none</small><span class="budget-actions">{{ _self.print_btn() }}</span></h2>
+    <div class="budget-scroll">
+      <table class="budget-table">
+        <thead>
+          <tr>
+            <th>Month</th>
+            {% for code, r in byCode %}<th class="num">{{ _self.label(code, 'No code') }}</th>{% endfor %}
+            <th class="num">Total</th>
+            <th class="num">Running total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% set running = 0 %}
+          {% for key, month in months %}
+            {% set row = monthCode[key] ?? [] %}
+            {% set rowTotal = row|reduce((n, p) => n + p, 0) %}
+            {% set running = running + rowTotal %}
+            <tr>
+              <th scope="row" style="white-space:nowrap;">{% if month %}{{ month|date('M Y') }}{% else %}<span class="budget-nocode">No date</span>{% endif %}</th>
+              {% for code, r in byCode %}
+                {% set p = row[code] ?? 0 %}
+                <td class="num{{ p ? '' : ' zero' }}">{{ p ? _self.gbp(p) : '–' }}</td>
+              {% endfor %}
+              <td class="num{{ rowTotal ? '' : ' zero' }}"><strong>{{ rowTotal ? _self.gbp(rowTotal) : '–' }}</strong></td>
+              <td class="num muted">{{ _self.gbp(running) }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th>Total</th>
+            {% for code, r in byCode %}<td class="num">{{ _self.gbp(r.pence) }}</td>{% endfor %}
+            <td class="num">{{ _self.gbp(total) }}</td>
+            <td></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
   </div>
 
   <div class="budget-section card" id="lines">
@@ -166,6 +212,10 @@
       {% else %}
         <small>grouped by code</small>
       {% endif %}
+      <span class="budget-actions">
+      <a href="{{ path('app_admin_plan_budget_csv', {id: board.id, code: codeParam, type: typeParam}) }}" class="btn btn--ghost btn--sm budget-print" title="Download {{ onlyCode is null and onlyType is null ? 'every cost line' : 'these cost lines' }} as a spreadsheet (CSV)"><i class="bi bi-filetype-csv"></i> CSV</a>
+      {{ _self.print_btn() }}
+      </span>
     </h2>
     {% if lines is empty %}
       <p class="budget-empty">No cost lines match.</p>
@@ -201,6 +251,22 @@
     {% endif %}
   </div>
 {% endif %}
+
+<script>
+  // Each card's Print button prints that card alone: the others are hidden until printing's done.
+  document.querySelectorAll('[data-print-card]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const card = btn.closest('.budget-section');
+      document.body.classList.add('is-printing-card');
+      card.classList.add('is-printing');
+      window.addEventListener('afterprint', function () {
+        document.body.classList.remove('is-printing-card');
+        card.classList.remove('is-printing');
+      }, {once: true});
+      window.print();
+    });
+  });
+</script>
 
 {{ include('admin/plan/_task_modal.html.twig') }}
 {% endblock %}

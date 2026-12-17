@@ -81,6 +81,7 @@ class AdminPlanController extends AbstractController
         $codePhase = [];   // code => milestoneId => pence
         $codeType  = [];   // code => type => pence
         $byPhase   = [];   // milestoneId => pence
+        $monthCode = [];   // 'Y-m' => code => pence ('' = no date)
         $lines     = [];   // code => TaskCost[] (after ?code= / ?type=)
         $total     = 0;
         $tally = static function (array &$totals, string $key, int $pence, int $taskId): void {
@@ -101,6 +102,8 @@ class AdminPlanController extends AbstractController
             $codePhase[$code][$phase] = ($codePhase[$code][$phase] ?? 0) + $pence;
             $codeType[$code][$type]   = ($codeType[$code][$type] ?? 0) + $pence;
             $byPhase[$phase] = ($byPhase[$phase] ?? 0) + $pence;
+            $month = self::costDate($cost)?->format('Y-m') ?? '';
+            $monthCode[$month][$code] = ($monthCode[$month][$code] ?? 0) + $pence;
             $total += $pence;
 
             if (($onlyCode === null || $onlyCode === $code) && ($onlyType === null || $onlyType === $type)) {
@@ -112,6 +115,21 @@ class AdminPlanController extends AbstractController
         uksort($byCode, $order);
         uksort($byType, $order);
         uksort($lines, $order);
+
+        // Months in order, every month from the first to the last (an empty one still shows),
+        // then "No date" last if anything has none.
+        $months = [];
+        $dated = array_filter(array_keys($monthCode), static fn ($k) => $k !== '');
+        if ($dated) {
+            $at  = new \DateTimeImmutable(min($dated) . '-01');
+            $end = new \DateTimeImmutable(max($dated) . '-01');
+            for (; $at <= $end; $at = $at->modify('+1 month')) {
+                $months[$at->format('Y-m')] = $at;
+            }
+        }
+        if (isset($monthCode[''])) {
+            $months[''] = null;
+        }
 
         // Phases in board order, plus "Unscheduled" if anything costed sits there.
         $phases = [];
@@ -131,11 +149,74 @@ class AdminPlanController extends AbstractController
             'codeType'  => $codeType,
             'byPhase'   => $byPhase,
             'phases'    => $phases,
+            'months'    => $months,
+            'monthCode' => $monthCode,
             'lines'     => $lines,
             'onlyCode'  => $onlyCode,
             'onlyType'  => $onlyType,
             'total'     => $total,
         ]);
+    }
+
+    /**
+     * Every cost line on the plan as a CSV for a spreadsheet: one row per line with its task's
+     * details. Follows the Budget page's ?code= / ?type= filters, so with none it's everything.
+     * Amounts are plain numbers (no £) so they add up; text that a spreadsheet would read as a
+     * formula is prefixed with a quote.
+     */
+    #[Route('/{id}/budget.csv', name: 'app_admin_plan_budget_csv', requirements: ['id' => '\d+'])]
+    public function budgetCsv(Request $request, Board $board, TaskRepository $taskRepository): Response
+    {
+        $onlyCode = $this->queryCostKey($request, 'code');
+        $onlyType = $this->queryCostKey($request, 'type');
+
+        $out = fopen('php://temp', 'r+');
+        fwrite($out, "\xEF\xBB\xBF");   // BOM, so Excel reads it as UTF-8
+        $cell = static fn (?string $v): string => $v !== null && preg_match('/^[=+\-@\t\r]/', $v) ? "'" . $v : (string) $v;
+        fputcsv($out, ['Task ID', 'Task', 'Status', 'Phase', 'Phase deadline', 'Stream', 'Tag', 'Assigned to', 'Start', 'Deadline', 'Month', 'Code', 'Type', 'For', 'Amount (GBP)'], escape: '');
+        foreach ($taskRepository->findCostsForBoard($board) as $cost) {
+            $code = $cost->getSource() ?? '';
+            $type = $cost->getType() ?? '';
+            if (($onlyCode !== null && $onlyCode !== $code) || ($onlyType !== null && $onlyType !== $type)) {
+                continue;
+            }
+            $t = $cost->getTask();
+            $m = $t->getMilestone();
+            fputcsv($out, [
+                $t->getId(),
+                $cell($t->getTitle()),
+                $t->getStatusLabel(),
+                $cell($m?->getTitle() ?? 'Unscheduled'),
+                $m?->getEndDate()?->format('Y-m-d') ?? '',
+                $cell($t->getStream()?->getName()),
+                $cell($t->getTag()?->getName()),
+                $cell($t->getAssignee() ? ($t->getAssignee()->getDisplayName() ?: $t->getAssignee()->getEmail()) : null),
+                $t->getStartDate()?->format('Y-m-d') ?? '',
+                $t->getDueDate()?->format('Y-m-d') ?? '',
+                self::costDate($cost)?->format('Y-m') ?? '',
+                $cell($code),
+                $cell($type),
+                $cell($cost->getDescription()),
+                $cost->getAmount(),
+            ], escape: '');
+        }
+        rewind($out);
+        $csv = stream_get_contents($out);
+        fclose($out);
+
+        $name = trim(preg_replace('/[^A-Za-z0-9]+/', '-', $board->getName()), '-') ?: 'plan';
+        $suffix = ($onlyCode !== null ? '-' . ($onlyCode ?: 'no-code') : '') . ($onlyType !== null ? '-' . ($onlyType ?: 'no-type') : '');
+
+        return new Response($csv, 200, [
+            'Content-Type'        => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => sprintf('attachment; filename="%s-costs%s-%s.csv"', strtolower($name), strtolower($suffix), date('Y-m-d')),
+        ]);
+    }
+
+    /** When a cost falls due, for the by-month view: its task's deadline, else its phase's end date. */
+    private static function costDate(TaskCost $cost): ?\DateTimeImmutable
+    {
+        return $cost->getTask()->getDueDate() ?? $cost->getTask()->getMilestone()?->getEndDate();
     }
 
     /** A Budget filter (?code= / ?type=): null when absent, '' for "none set" ('-'), else upper-case. */
