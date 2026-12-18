@@ -45,6 +45,31 @@ class TaskRepository extends ServiceEntityRepository
     }
 
     /**
+     * Tasks on any plan whose title or description contains $search (case-insensitive), open ones
+     * first, then by plan and title. For the search on the Plan page.
+     *
+     * @return Task[]
+     */
+    public function search(string $search, int $limit = 100): array
+    {
+        $like = '%' . addcslashes($search, '%_\\') . '%';
+
+        return $this->createQueryBuilder('t')
+            ->leftJoin('t.board', 'b')->addSelect('b')
+            ->leftJoin('t.milestone', 'm')->addSelect('m')
+            ->leftJoin('t.assignee', 'a')->addSelect('a')
+            ->andWhere('LOWER(t.title) LIKE LOWER(:q) OR LOWER(t.description) LIKE LOWER(:q)')
+            ->setParameter('q', $like)
+            ->addSelect("CASE WHEN t.status = 'done' THEN 1 ELSE 0 END AS HIDDEN isDone")
+            ->orderBy('isDone', 'ASC')
+            ->addOrderBy('b.name', 'ASC')
+            ->addOrderBy('t.title', 'ASC')
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
      * Every task on $board, with what the board needs to draw them loaded up front.
      *
      * @return Task[]

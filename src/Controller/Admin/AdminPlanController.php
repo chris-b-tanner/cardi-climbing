@@ -30,17 +30,26 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[IsGranted('ROLE_TEAM')]
 class AdminPlanController extends AbstractController
 {
+    private const SEARCH_LIMIT = 100;
+
     public function __construct(private readonly NoteRepository $noteRepository) {}
 
     #[Route('', name: 'app_admin_plan')]
-    public function index(BoardRepository $boardRepository): Response
+    public function index(Request $request, BoardRepository $boardRepository, TaskRepository $taskRepository): Response
     {
         $boards = $boardRepository->findBy([], ['createdAt' => 'ASC']);
-        if (count($boards) === 1) {
+        $search = $this->querySearch($request);
+        if (count($boards) === 1 && $search === '') {
             return $this->redirectToRoute('app_admin_plan_board', ['id' => $boards[0]->getId()]);
         }
 
-        return $this->render('admin/plan/index.html.twig', ['boards' => $boards]);
+        // A search finds tasks on every plan; each result opens its card on its board.
+        return $this->render('admin/plan/index.html.twig', [
+            'boards'  => $boards,
+            'search'  => $search,
+            'results' => $search !== '' ? $taskRepository->search($search, self::SEARCH_LIMIT) : [],
+            'limit'   => self::SEARCH_LIMIT,
+        ]);
     }
 
     #[Route('/{id}', name: 'app_admin_plan_board', requirements: ['id' => '\d+'])]

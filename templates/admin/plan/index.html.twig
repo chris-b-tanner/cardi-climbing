@@ -12,6 +12,41 @@
     {% if is_granted('ROLE_ADMIN') %}Create one in <a href="{{ path('app_admin_settings_plans') }}">Settings → Plans</a>.{% else %}Ask an admin to create one.{% endif %}
   </div>
 {% else %}
+  {# Search tasks on every plan. A result opens its card on its board (done tasks are shown there too). #}
+  <form method="get" action="{{ path('app_admin_plan') }}" class="filter-form" role="search">
+    <input type="search" name="q" value="{{ search }}" placeholder="Search tasks on every plan…" aria-label="Search tasks on every plan" maxlength="100" style="flex:0 1 24rem;"{{ search ? '' : ' autofocus' }}>
+    <button type="submit" class="btn btn--ghost btn--sm"><i class="bi bi-search"></i> Search</button>
+    {% if search %}<a href="{{ path('app_admin_plan') }}" class="btn btn--ghost btn--sm">Clear</a>{% endif %}
+  </form>
+
+  {% if search %}
+    <p class="result-count">
+      {{ results|length >= limit ? 'First ' ~ limit : results|length }} task{{ results|length == 1 ? '' : 's' }} matching “{{ search }}”
+    </p>
+    {% if results is not empty %}
+      <div class="table-scroll" style="margin-bottom:2rem;">
+        <table class="admin-table">
+          <thead><tr><th>Task</th><th>Plan</th><th>Phase</th><th>Assigned to</th><th>Deadline</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for task in results %}
+              {% set url = task.board
+                ? path('app_admin_plan_board', {id: task.board.id}|merge(task.done ? {hideDone: 0} : {})) ~ '#task-' ~ task.id
+                : path('app_admin_plan_task_edit', {id: task.id}) %}
+              <tr>
+                <td><a href="{{ url }}" class="admin-table__link">{{ task.title }}</a></td>
+                <td class="admin-table__muted">{{ task.board ? task.board.name : '—' }}</td>
+                <td class="admin-table__muted">{{ task.milestone ? task.milestone.title : '—' }}</td>
+                <td class="admin-table__muted">{{ task.assignee ? task.assignee.displayName : '—' }}</td>
+                <td class="admin-table__muted">{{ task.dueDate ? task.dueDate|date('j M Y') : '—' }}</td>
+                <td><span class="status-pill{{ {done: ' status-pill--published', in_progress: ' status-pill--waiting'}[task.status] ?? '' }}">{{ task.statusLabel }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  {% endif %}
+
   <div class="table-scroll">
     <table class="admin-table">
       <thead><tr><th>Board</th><th>Created</th></tr></thead>
