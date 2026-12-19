@@ -20,8 +20,8 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  *
  * Adding a note (add()):
  * - Anyone "@"-mentioned who isn't involved yet is linked to the task, so they're in from then on.
- * - The author is linked too, emailed or not, so they hear the replies. Emailed, everyone involved except the author
- *   gets their own copy (TaskNoteMailer): the note, a summary of the task and every earlier note, oldest first.
+ * - The author is linked too, emailed or not, so they hear the replies. Emailed, everyone involved, the author
+ *   included (so they have the update in their inbox too), gets their own copy (TaskNoteMailer): the note, a summary of the task and every earlier note, oldest first.
  *   Nobody sees anyone else's address, and "reply all" can't skip the task. Every email links to
  *   all the task's files; any that came with this note ($files) are saved with it first.
  * - Without email, only the people mentioned get it (notify()), as a task email too.
@@ -99,9 +99,6 @@ class TaskDiscussion
             $involved = $this->involved($task);
             $allFiles = $task->getFiles()->toArray();
             foreach ($involved as $recipient) {
-                if ($recipient === $author) {
-                    continue;
-                }
                 try {
                     $this->taskNoteMailer->send($task, $note, $author, $recipient, $history, $involved, $this->subjectFor($task), $this->ref($task, $recipient), $allFiles, $files);
                     $emailed[] = $recipient;

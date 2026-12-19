@@ -820,7 +820,15 @@ class AdminPlanController extends AbstractController
                         $message .= ' ' . $names($result['added']) . (count($result['added']) === 1 ? ' is' : ' are') . ' now involved.';
                     }
                     if ($email) {
-                        $message .= $result['emailed'] ? ' Emailed to ' . $names($result['emailed']) . '.' : ' Nobody else is involved yet, so no email went out.';
+                        // The author gets a copy too; say who else it went to.
+                        $others = array_values(array_filter($result['emailed'], static fn (User $u) => $u !== $user));
+                        $self   = count($others) < count($result['emailed']);
+                        $message .= match (true) {
+                            $others && $self => ' Emailed to ' . $names($others) . ', with a copy to you.',
+                            (bool) $others   => ' Emailed to ' . $names($others) . '.',
+                            $self            => ' Nobody else is involved yet, so it was only emailed to you.',
+                            default          => ' Nobody is involved who can be emailed, so no email went out.',
+                        };
                     }
                     if ($result['failed']) {
                         $errors[] = 'The email to ' . $names($result['failed']) . ' couldn\'t be sent. The note is saved.';

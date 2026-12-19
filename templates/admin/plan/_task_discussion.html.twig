@@ -91,7 +91,7 @@
     <div class="discussion__actions">
       <label class="discussion__email">
         <input type="checkbox" name="email" value="1">
-        Email it to everyone involved{% if others is not empty %} <span>({{ others|map(u => u.shortName)|join(', ') }})</span>{% endif %}
+        Email it to everyone involved{% if others is not empty %} <span>({{ others|map(u => u.shortName)|join(', ') }}, and a copy to you)</span>{% else %} <span>(just you so far)</span>{% endif %}
       </label>
       <button type="submit" class="btn btn--teal btn--sm">Add note</button>
     </div>
