@@ -4,6 +4,7 @@ namespace App\Service\Mailer;
 
 use App\Entity\Note;
 use App\Entity\User;
+use App\Service\TaskDiscussion;
 use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Mailer\MailerInterface;
@@ -29,6 +30,7 @@ class NoteMentionMailer
 
     public function __construct(
         private readonly MailerInterface $mailer,
+        private readonly TaskDiscussion $taskDiscussion,
         #[Autowire('%env(MAILER_FROM)%')]      private readonly string $mailerFrom,
         #[Autowire('%env(MAILER_FROM_NAME)%')] private readonly string $mailerFromName,
     ) {}
@@ -36,6 +38,11 @@ class NoteMentionMailer
     /** @param array{label: string, url: ?string, company?: ?string, tags?: string[], person?: User} $target Resolved via NoteableResolver::resolve($note, absolute: true). */
     public function sendMentioned(Note $note, array $target, User $mentioned, User $author): void
     {
+        // A task note goes as the task's own email (blank template, files, reply ref).
+        if ($mentioned->getEmail() && $this->taskDiscussion->notifyAbout($note, $mentioned, $author->getDisplayName() . ' mentioned you on this task.')) {
+            return;
+        }
+
         if (!$mentioned->getEmail()) {
             return;
         }

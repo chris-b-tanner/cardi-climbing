@@ -4,6 +4,7 @@ namespace App\Service\Mailer;
 
 use App\Entity\Note;
 use App\Entity\Task;
+use App\Entity\TaskFile;
 use App\Entity\User;
 use App\Service\TaskDiscussion;
 use Symfony\Bridge\Twig\Mime\TemplatedEmail;
@@ -15,7 +16,7 @@ use Twig\Environment;
 
 /**
  * One copy of a task discussion note for one person involved (see TaskDiscussion): the new note,
- * a summary of the task, and every earlier note, oldest first. It comes from the usual address
+ * a summary of the task, links to all its files, and every earlier note, oldest first. It comes from the usual address
  * under the author's name, so a reply goes to the inbox that forwards it to the inbound webhook.
  * The ref line at the foot brings the reply back to the task. Every note on a task uses the same
  * subject and a References header naming the task, so mail clients thread them. The headers also
@@ -33,8 +34,11 @@ class TaskNoteMailer
     /**
      * @param Note[] $history Earlier notes, oldest first.
      * @param User[] $involved Everyone the note goes to, the author included, for the summary.
+     * @param TaskFile[] $files Every file on the task, linked for download (signing in to admin).
+     * @param TaskFile[] $noteFiles Those that came with this note, named under it.
+     * @param string|null $intro Why it's come to this person when it isn't the discussion going to everyone ("Sam mentioned you…").
      */
-    public function send(Task $task, Note $note, User $author, User $recipient, array $history, array $involved, string $subject, string $ref): void
+    public function send(Task $task, Note $note, User $author, User $recipient, array $history, array $involved, string $subject, string $ref, array $files = [], array $noteFiles = [], ?string $intro = null): void
     {
         $board = $task->getBoard();
         $taskUrl = $this->urlGenerator->generate('app_admin_plan_board', ['id' => $board->getId()], UrlGeneratorInterface::ABSOLUTE_URL) . '#task-' . $task->getId();
@@ -49,7 +53,10 @@ class TaskNoteMailer
             'involved' => $involved,
             'taskUrl'  => $taskUrl,
             'ref'      => $ref,
+            'files'    => array_map(fn (TaskFile $f) => ['file' => $f, 'url' => $this->fileUrl($f)], $files),
+            'noteFiles' => array_map(fn (TaskFile $f) => ['file' => $f, 'url' => $this->fileUrl($f)], $noteFiles),
             'marker'   => TaskDiscussion::REPLY_MARKER,
+            'intro'    => $intro,
         ];
 
         $email = (new TemplatedEmail())
@@ -71,5 +78,10 @@ class TaskNoteMailer
         $headers->addTextHeader('X-Auto-Response-Suppress', 'All');
 
         $this->mailer->send($email);
+    }
+
+    private function fileUrl(TaskFile $file): string
+    {
+        return $this->urlGenerator->generate('app_admin_plan_task_file', ['id' => $file->getTask()->getId(), 'fileId' => $file->getId()], UrlGeneratorInterface::ABSOLUTE_URL);
     }
 }

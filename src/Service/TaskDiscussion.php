@@ -4,10 +4,11 @@ namespace App\Service;
 
 use App\Entity\Note;
 use App\Entity\Task;
+use App\Entity\TaskFile;
 use App\Entity\User;
 use App\Repository\NoteRepository;
+use App\Repository\TaskRepository;
 use App\Repository\UserRepository;
-use App\Service\Mailer\NoteMentionMailer;
 use App\Service\Mailer\TaskNoteMailer;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -21,8 +22,11 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  * - Anyone "@"-mentioned who isn't involved yet is linked to the task, so they're in from then on.
  * - The author is linked too, emailed or not, so they hear the replies. Emailed, everyone involved except the author
  *   gets their own copy (TaskNoteMailer): the note, a summary of the task and every earlier note, oldest first.
- *   Nobody sees anyone else's address, and "reply all" can't skip the task.
- * - Without email, the people mentioned get the usual mention email (NoteMentionMailer).
+ *   Nobody sees anyone else's address, and "reply all" can't skip the task. Every email links to
+ *   all the task's files; any that came with this note ($files) are saved with it first.
+ * - Without email, only the people mentioned get it (notify()), as a task email too.
+ * Every email about a task note is this one task email, in the blank template, whatever sends it:
+ * NoteMentionMailer and NoteAssignmentMailer hand task notes to notifyAbout().
  *
  * Replies: each email carries a signed "ywal-task-{task id}-{recipient id}-{sig}" ref line (ref()),
  * so a reply names both the task and who it was sent to. A reply goes to the
@@ -42,8 +46,7 @@ class TaskDiscussion
         private readonly NoteRepository $noteRepository,
         private readonly UserRepository $userRepository,
         private readonly TaskNoteMailer $taskNoteMailer,
-        private readonly NoteMentionMailer $noteMentionMailer,
-        private readonly NoteableResolver $noteableResolver,
+        private readonly TaskRepository $taskRepository,
         private readonly LoggerInterface $logger,
         #[Autowire('%kernel.secret%')] private readonly string $secret,
         #[Autowire('%env(MAILER_FROM)%')] private readonly string $mailerFrom,
@@ -54,9 +57,10 @@ class TaskDiscussion
      *
      * @param int[]|null $mentionIds From the note form's "@" picker (mentions[]). Null means scan
      *                               the text for any team member's "@{name}", as for an emailed reply.
+     * @param TaskFile[] $files Just uploaded with this note (TaskFileUploader), not yet saved.
      * @return array{note: Note, emailed: User[], failed: User[], added: User[]}
      */
-    public function add(Task $task, User $author, string $content, ?array $mentionIds, bool $email, ?string $subject = null): array
+    public function add(Task $task, User $author, string $content, ?array $mentionIds, bool $email, ?string $subject = null, array $files = []): array
     {
         $added = [];
         $mentioned = $this->mentionedIn($content, $mentionIds, $author);
@@ -81,17 +85,25 @@ class TaskDiscussion
             $note->setEmailSubject($subject ?: $this->subjectFor($task));
         }
         $this->em->persist($note);
+        foreach ($files as $file) {
+            $file->setNote($note);
+            if (!$task->getFiles()->contains($file)) {
+                $task->getFiles()->add($file);
+            }
+            $this->em->persist($file);
+        }
         $this->em->flush();
 
         $emailed = $failed = [];
         if ($email) {
             $involved = $this->involved($task);
+            $allFiles = $task->getFiles()->toArray();
             foreach ($involved as $recipient) {
                 if ($recipient === $author) {
                     continue;
                 }
                 try {
-                    $this->taskNoteMailer->send($task, $note, $author, $recipient, $history, $involved, $this->subjectFor($task), $this->ref($task, $recipient));
+                    $this->taskNoteMailer->send($task, $note, $author, $recipient, $history, $involved, $this->subjectFor($task), $this->ref($task, $recipient), $allFiles, $files);
                     $emailed[] = $recipient;
                 } catch (\Throwable $e) {
                     $this->logger->error('Task note email to {email} failed: {message}', ['email' => $recipient->getEmail(), 'message' => $e->getMessage(), 'task' => $task->getId()]);
@@ -99,11 +111,9 @@ class TaskDiscussion
                 }
             }
         } else {
-            $target = null;
             foreach ($mentioned as $user) {
-                $target ??= $this->noteableResolver->resolve($note, absolute: true);
                 try {
-                    $this->noteMentionMailer->sendMentioned($note, $target, $user, $author);
+                    $this->notify($task, $note, $user, $this->nameOf($author) . ' mentioned you on this task.', $files);
                 } catch (\Throwable $e) {
                     $this->logger->error('Task mention email to {email} failed: {message}', ['email' => $user->getEmail(), 'message' => $e->getMessage()]);
                 }
@@ -111,6 +121,54 @@ class TaskDiscussion
         }
 
         return ['note' => $note, 'emailed' => $emailed, 'failed' => $failed, 'added' => $added];
+    }
+
+    /**
+     * Sends one task note to one person, as the discussion emails do (the blank template, the task
+     * summary, its files and the earlier notes, and a ref so their reply comes back to the task),
+     * with $intro saying why it's come to them. Mentions and assignments use this.
+     *
+     * @param TaskFile[] $noteFiles Files that came with the note, if known.
+     */
+    public function notify(Task $task, Note $note, User $recipient, string $intro, array $noteFiles = []): void
+    {
+        if (!$recipient->getEmail() || $this->isOwnAddress($recipient->getEmail())) {
+            return;
+        }
+        $author  = $note->getAddedBy() ?? $recipient;
+        $history = array_values(array_filter(
+            $this->noteRepository->findForTask($task->getId()),
+            static fn (Note $n) => $n !== $note && $n->getId() < $note->getId(),
+        ));
+        if (!$noteFiles) {
+            $noteFiles = array_values($task->getFiles()->filter(static fn (TaskFile $f) => $f->getNote() === $note)->toArray());
+        }
+
+        $this->taskNoteMailer->send($task, $note, $author, $recipient, $history, $this->involved($task), $this->subjectFor($task),
+            $this->ref($task, $recipient), $task->getFiles()->toArray(), $noteFiles, $intro);
+    }
+
+    /**
+     * For mailers handed any kind of note: if it's a task note (and the task still exists), sends it
+     * with notify() and returns true; otherwise false, and the caller sends its usual email.
+     */
+    public function notifyAbout(Note $note, User $recipient, string $intro): bool
+    {
+        if ($note->getNoteableType() !== Note::TYPE_TASK) {
+            return false;
+        }
+        $task = $this->taskRepository->find($note->getNoteableId());
+        if (!$task) {
+            return false;
+        }
+        $this->notify($task, $note, $recipient, $intro);
+
+        return true;
+    }
+
+    public function nameOf(User $user): string
+    {
+        return $user->getDisplayName() ?: (string) $user->getEmail();
     }
 
     /**

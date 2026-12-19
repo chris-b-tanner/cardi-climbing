@@ -4,6 +4,7 @@ namespace App\Service\Mailer;
 
 use App\Entity\Note;
 use App\Entity\User;
+use App\Service\TaskDiscussion;
 use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Mailer\MailerInterface;
@@ -37,6 +38,7 @@ class NoteAssignmentMailer
 
     public function __construct(
         private readonly MailerInterface $mailer,
+        private readonly TaskDiscussion $taskDiscussion,
         #[Autowire('%env(MAILER_FROM)%')]      private readonly string $mailerFrom,
         #[Autowire('%env(MAILER_FROM_NAME)%')] private readonly string $mailerFromName,
     ) {}
@@ -46,6 +48,10 @@ class NoteAssignmentMailer
     {
         $assignee = $note->getAssignedTo();
         if (!$assignee || !$assignee->getEmail()) {
+            return;
+        }
+        // A task note goes as the task's own email (blank template, files, reply ref).
+        if ($this->taskDiscussion->notifyAbout($note, $assignee, $assignedBy->getDisplayName() . ' assigned this note to you.')) {
             return;
         }
 

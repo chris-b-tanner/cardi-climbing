@@ -8,7 +8,7 @@
   adds a task already placed in that milestone and stream.
 #}
 
-{% macro card(task, today, noteCount) %}
+{% macro card(task, today, noteCount, files) %}
   {% set blocked = task.blocked %}
   {% set overdue = task.isOverdue(today) %}
   {% set lateDeps = task.lateDependencies %}
@@ -32,6 +32,7 @@
           </span>
         {% endif %}
         {% if noteCount %}<span class="plan-card__count" title="{{ noteCount }} {{ noteCount == 1 ? 'note' : 'notes' }} in the discussion"><i class="bi bi-chat-left-text"></i>{{ noteCount }}</span>{% endif %}
+        {% if files %}<span class="plan-card__count" title="{{ files|length }} {{ files|length == 1 ? 'file' : 'files' }}"><i class="bi bi-paperclip"></i>{{ files|length }}</span>{% endif %}
         {% if task.dependsOn|length %}<span class="plan-card__count" title="Depends on {{ task.dependsOn|length }}"><i class="bi bi-arrow-return-right"></i>{{ task.dependsOn|length }}</span>{% endif %}
         {% if task.assignee %}
           {% set a = task.assignee %}
@@ -74,6 +75,12 @@
           </table>
         </div>
       {% endif %}
+      {% if files %}
+        <div class="plan-card__links">
+          <strong>Files</strong>
+          <ul class="plan-card__files">{% for f in files %}<li><a href="{{ path('app_admin_plan_task_file', {id: task.id, fileId: f.id}) }}" target="_blank" rel="noopener" title="{{ f.originalFilename }} · {{ f.formattedSize }}"><i class="bi {{ f.icon }}" aria-hidden="true"></i> {{ f.originalFilename }}</a></li>{% endfor %}</ul>
+        </div>
+      {% endif %}
       {% if task.dependsOn|length %}
         <div class="plan-card__links">
           <strong>Depends on</strong>
@@ -92,7 +99,7 @@
         <button type="button" class="btn btn--sm plan-involve{{ involved ? ' is-on' : ' btn--ghost' }}" aria-pressed="{{ involved ? 'true' : 'false' }}"
                 data-involve-url="{{ path('app_admin_plan_task_involve', {id: task.id}) }}" data-csrf="{{ csrf_token('plan_task_involve_' ~ task.id) }}"
                 title="{{ involved ? 'You\'re involved — click to step back' : 'Not involved — click to get involved' }}" aria-label="I'm involved"><i class="bi bi-eye"></i></button>
-        <a href="{{ path('app_admin_plan_task_discussion', {id: task.id}) }}" class="btn btn--ghost btn--sm" data-task-modal="Discussion" title="Discussion: notes, emailed to everyone involved if you like" aria-label="Discussion{{ noteCount ? ', ' ~ noteCount ~ (noteCount == 1 ? ' note' : ' notes') : '' }}"><i class="bi bi-chat-left-text"></i>{% if noteCount %} {{ noteCount }}{% endif %}</a>
+        <a href="{{ path('app_admin_plan_task_discussion', {id: task.id}) }}" class="btn btn--ghost btn--sm" data-task-modal="Discussion" title="Discussion: notes and files, emailed to everyone involved if you like" aria-label="Discussion{{ noteCount ? ', ' ~ noteCount ~ (noteCount == 1 ? ' note' : ' notes') : '' }}"><i class="bi bi-chat-left-text"></i>{% if noteCount %} {{ noteCount }}{% endif %}</a>
         <a href="{{ path('app_admin_plan_task_edit', {id: task.id}) }}" class="btn btn--ghost btn--sm plan-card__edit" data-task-modal="Edit task"><i class="bi bi-pencil"></i> Edit</a>
       </div>
     </div>
@@ -113,7 +120,7 @@
   {% endif %}
 {% endmacro %}
 
-{% macro cell(tasks, board, today, milestone, stream, noteCounts) %}
+{% macro cell(tasks, board, today, milestone, stream, noteCounts, filesByTask) %}
   {% if tasks is not empty %}
     {% for tag in board.tags.toArray|merge([null]) %}
       {% set group = tasks|filter(t => (t.tag ? t.tag.id : null) == (tag ? tag.id : null)) %}
@@ -124,7 +131,7 @@
           {% else %}
             <span class="plan-tag plan-tag--none">No tag</span>
           {% endif %}
-          {% for task in group %}{{ _self.card(task, today, noteCounts[task.id] ?? 0) }}{% endfor %}
+          {% for task in group %}{{ _self.card(task, today, noteCounts[task.id] ?? 0, filesByTask[task.id] ?? []) }}{% endfor %}
         </div>
       {% endif %}
     {% endfor %}
@@ -228,6 +235,8 @@
   .plan-card__links { margin-top: 0.4rem; }
   .plan-card__links strong { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
   .plan-card__links ul { margin: 0.15rem 0 0; padding-left: 1rem; }
+  .plan-card__links ul.plan-card__files { list-style: none; padding-left: 0; }
+  .plan-card__files a { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; text-decoration: none; }
   .plan-card__links li.is-done a { text-decoration: line-through; color: var(--muted); }
   .plan-card__links a, .plan-card__body dd a { color: var(--teal-dk); }
   .plan-note { color: #b45309; font-size: 0.7rem; }
@@ -310,7 +319,7 @@
         <span class="plan-lane__count">{{ laneCount }} {{ laneCount == 1 ? 'task' : 'tasks' }}</span>
       </div>
       {% for m in milestones %}
-        <div class="plan-cell" data-milestone="{{ m ? m.id : 0 }}" data-stream="{{ sid }}">{{ _self.cell(cells[m ? m.id : 0][sid] ?? [], board, today, m, s, noteCounts) }}</div>
+        <div class="plan-cell" data-milestone="{{ m ? m.id : 0 }}" data-stream="{{ sid }}">{{ _self.cell(cells[m ? m.id : 0][sid] ?? [], board, today, m, s, noteCounts, filesByTask) }}</div>
       {% endfor %}
     {% endfor %}
   </div>

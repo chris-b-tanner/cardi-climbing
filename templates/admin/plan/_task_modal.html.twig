@@ -96,10 +96,11 @@
     // Saving posts in the background: errors come back as the form again, success as where to go.
     modal.addEventListener('submit', function (e) {
       const form = e.target.closest('[data-task-form]');
-      if (!form) return;  // e.g. the delete form submits normally
+      if (!form || e.defaultPrevented) return;  // e.g. the delete form submits normally; a "Sure?" said no
       e.preventDefault();
       const button = form.querySelector('[type="submit"]');
-      if (button) { button.disabled = true; button.textContent = 'Saving…'; }
+      const uploading = Array.from(form.querySelectorAll('input[type="file"]')).some(function (i) { return i.files.length; });
+      if (button) { button.disabled = true; if (!button.hasAttribute('data-keep-label')) button.textContent = uploading ? 'Uploading…' : 'Saving…'; }
       fetch(form.action, {method: 'POST', body: new FormData(form), headers: {'X-Requested-With': 'XMLHttpRequest'}})
         .then(function (r) {
           const type = r.headers.get('Content-Type') || '';

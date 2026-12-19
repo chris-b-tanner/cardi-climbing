@@ -4,6 +4,8 @@ namespace App\Repository;
 
 use App\Entity\Attendee;
 use App\Entity\Note;
+use App\Entity\Task;
+use App\Entity\Board;
 use App\Entity\SalesOrder;
 use App\Entity\User;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -31,6 +33,40 @@ class NoteRepository extends ServiceEntityRepository
             ->addOrderBy('n.createdAt', 'DESC')
             ->getQuery()
             ->getResult();
+    }
+
+    /**
+     * The latest notes on a board's tasks, newest first: the plan's Updates page. $milestoneId
+     * narrows it to one phase (0 for tasks not in one); $beforeId pages back to older notes.
+     *
+     * @return Note[]
+     */
+    public function findRecentForBoard(Board $board, int $limit, ?int $beforeId = null, ?int $milestoneId = null): array
+    {
+        $tasks = $this->getEntityManager()->createQueryBuilder()
+            ->select('t.id')->from(Task::class, 't')
+            ->andWhere('t.board = :board');
+        if ($milestoneId !== null) {
+            $tasks->andWhere($milestoneId === 0 ? 't.milestone IS NULL' : 'IDENTITY(t.milestone) = :milestone');
+        }
+
+        $qb = $this->createQueryBuilder('n')
+            ->addSelect('a')
+            ->leftJoin('n.addedBy', 'a')
+            ->where('n.noteableType = :type')
+            ->andWhere('n.noteableId IN (' . $tasks->getDQL() . ')')
+            ->setParameter('type', Note::TYPE_TASK)
+            ->setParameter('board', $board)
+            ->orderBy('n.id', 'DESC')
+            ->setMaxResults($limit);
+        if ($milestoneId) {
+            $qb->setParameter('milestone', $milestoneId);
+        }
+        if ($beforeId) {
+            $qb->andWhere('n.id < :before')->setParameter('before', $beforeId);
+        }
+
+        return $qb->getQuery()->getResult();
     }
 
     /**

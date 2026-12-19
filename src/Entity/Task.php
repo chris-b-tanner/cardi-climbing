@@ -112,6 +112,11 @@ class Task
     #[ORM\OrderBy(['position' => 'ASC', 'id' => 'ASC'])]
     private Collection $costs;
 
+    /** Documents and photos attached to the task, oldest first. @var Collection<int, TaskFile> */
+    #[ORM\OneToMany(targetEntity: TaskFile::class, mappedBy: 'task')]
+    #[ORM\OrderBy(['uploadedAt' => 'ASC', 'id' => 'ASC'])]
+    private Collection $files;
+
     #[ORM\Column(options: ['default' => 0])]
     private int $position = 0;
 
@@ -131,6 +136,7 @@ class Task
         $this->dependsOn  = new ArrayCollection();
         $this->dependents = new ArrayCollection();
         $this->costs      = new ArrayCollection();
+        $this->files      = new ArrayCollection();
     }
 
     public function getId(): ?int { return $this->id; }
@@ -297,6 +303,9 @@ class Task
 
     /** @return Collection<int, User> */
     /** @return Collection<int, TaskCost> */
+    /** @return Collection<int, TaskFile> */
+    public function getFiles(): Collection { return $this->files; }
+
     public function getCosts(): Collection { return $this->costs; }
 
     public function addCost(TaskCost $cost): static

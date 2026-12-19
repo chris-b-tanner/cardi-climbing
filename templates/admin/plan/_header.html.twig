@@ -1,5 +1,5 @@
 {#
-  Top of a plan view: title, the Board / Gantt / Budget / My tasks switch (Board and Gantt keep the
+  Top of a plan view: title, the Board / Gantt / Budget / Updates / My tasks switch (Board and Gantt keep the
   filters), the add buttons (not on My tasks), and, on Board and Gantt, the filters. Expects board and view; Board and Gantt
   also pass assignees, involvedPeople, currentTag, currentAssignee, currentInvolves, currentStatus,
   currentSearch and hideDone. The search submits on Enter, or on its own after a pause in typing.
@@ -28,7 +28,7 @@
         {# Switch plan, staying on this view. Filters are per plan, so they're dropped. #}
         <select class="plan-switch" aria-label="Switch plan" onchange="location.href = this.value">
           {% for b in allBoards %}
-            <option value="{{ path({gantt: 'app_admin_plan_gantt', budget: 'app_admin_plan_budget'}[view] ?? 'app_admin_plan_board', {id: b.id}) }}"{{ b.id == board.id ? ' selected' : '' }}>{{ b.name }}</option>
+            <option value="{{ path({gantt: 'app_admin_plan_gantt', budget: 'app_admin_plan_budget', updates: 'app_admin_plan_updates'}[view] ?? 'app_admin_plan_board', {id: b.id}) }}"{{ b.id == board.id ? ' selected' : '' }}>{{ b.name }}</option>
           {% endfor %}
         </select>
       {% else %}
@@ -40,6 +40,7 @@
       <a href="{{ path('app_admin_plan_board', {id: board.id}|merge(view == 'mine' ? {} : keep)) }}" class="pos-tab{{ view == 'board' ? ' is-active' : '' }}"><i class="bi bi-kanban"></i> Board</a>
       <a href="{{ path('app_admin_plan_gantt', {id: board.id}|merge(view == 'mine' ? {} : keep)) }}" class="pos-tab{{ view == 'gantt' ? ' is-active' : '' }}"><i class="bi bi-bar-chart-steps"></i> Gantt</a>
       <a href="{{ path('app_admin_plan_budget', {id: board.id}) }}" class="pos-tab{{ view == 'budget' ? ' is-active' : '' }}"><i class="bi bi-cash-coin"></i> Budget</a>
+      <a href="{{ path('app_admin_plan_updates', {id: board.id}) }}" class="pos-tab{{ view == 'updates' ? ' is-active' : '' }}"><i class="bi bi-chat-left-text"></i> Updates</a>
       <a href="{{ path('app_admin_plan_mine') }}" class="pos-tab{{ view == 'mine' ? ' is-active' : '' }}"><i class="bi bi-person-check"></i> My tasks</a>
     </div>
   </div>

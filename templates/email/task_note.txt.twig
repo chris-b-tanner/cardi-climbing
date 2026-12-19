@@ -1,9 +1,18 @@
 {# Plain-text version of a task discussion email (TaskNoteMailer); the HTML goes in the blank template. #}
 ## {{ marker }} ##
+{% if intro %}
+
+{{ intro }}
+{% endif %}
 
 {{ note.content }}
 
 {{ author.displayName }}
+{% if noteFiles %}
+
+Attached:
+{% for f in noteFiles %}- {{ f.file.originalFilename }} ({{ f.file.formattedSize }}): {{ f.url }}
+{% endfor %}{% endif %}
 
 ------------------------------------------------------------
 {{ task.title }}
@@ -17,6 +26,11 @@ Involved:    {{ involved|map(u => u.displayName)|join(', ') }}
 
 {{ task.description }}
 {% endif %}
+{% if files %}
+
+Files ({{ files|length }}), sign in to download:
+{% for f in files %}- {{ f.file.originalFilename }} ({{ f.file.formattedSize }}): {{ f.url }}
+{% endfor %}{% endif %}
 
 Open the task: {{ taskUrl }}
 {% if history is not empty %}
@@ -31,6 +45,6 @@ EARLIER NOTES
 {% endif %}
 
 ------------------------------------------------------------
-You're getting this because you're involved in this task. Reply to add to the discussion: your reply is saved on the task and sent to everyone else involved. Type @ and a team member's name to bring them in.
+{{ intro ? '' : 'You\'re getting this because you\'re involved in this task. ' }}Reply to add to the discussion: your reply is saved on the task and sent to everyone else involved.
 
 {{ ref }}

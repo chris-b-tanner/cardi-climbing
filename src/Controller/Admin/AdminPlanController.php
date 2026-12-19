@@ -6,13 +6,16 @@ use App\Entity\Board;
 use App\Entity\Milestone;
 use App\Entity\Task;
 use App\Entity\TaskCost;
+use App\Entity\TaskFile;
 use App\Entity\User;
 use App\Entity\Note;
 use App\Repository\BoardRepository;
 use App\Repository\NoteRepository;
+use App\Repository\TaskFileRepository;
 use App\Repository\TaskRepository;
 use App\Repository\UserRepository;
 use App\Service\TaskDiscussion;
+use App\Service\TaskFileUploader;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -31,6 +34,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 class AdminPlanController extends AbstractController
 {
     private const SEARCH_LIMIT = 100;
+    private const UPDATES_PAGE = 50;
 
     public function __construct(private readonly NoteRepository $noteRepository) {}
 
@@ -53,7 +57,7 @@ class AdminPlanController extends AbstractController
     }
 
     #[Route('/{id}', name: 'app_admin_plan_board', requirements: ['id' => '\d+'])]
-    public function board(Request $request, Board $board, TaskRepository $taskRepository, BoardRepository $boardRepository, NoteRepository $noteRepository): Response
+    public function board(Request $request, Board $board, TaskRepository $taskRepository, BoardRepository $boardRepository, NoteRepository $noteRepository, TaskFileRepository $taskFileRepository): Response
     {
         [$tasks, $filters] = $this->filteredTasks($request, $board, $taskRepository);
         $filters['allBoards'] = $boardRepository->findBy([], ['createdAt' => 'ASC']);
@@ -73,6 +77,49 @@ class AdminPlanController extends AbstractController
             'today'          => new \DateTimeImmutable('today'),
             'costTotals'     => $taskRepository->costTotalsByMilestone($board),
             'noteCounts'     => $noteRepository->countForTasks(array_map(static fn (Task $t) => $t->getId(), $tasks)),
+            'filesByTask'    => $taskFileRepository->findForTasks(array_map(static fn (Task $t) => $t->getId(), $tasks)),
+        ]);
+    }
+
+    /**
+     * The plan's Updates: the latest discussion notes on all its tasks, newest first, grouped by day,
+     * to catch up on the project quickly. ?phase= narrows it to one milestone ('none' for tasks not in
+     * one); ?before= (a note id) pages back to older ones.
+     */
+    #[Route('/{id}/updates', name: 'app_admin_plan_updates', requirements: ['id' => '\d+'])]
+    public function updates(Request $request, Board $board, BoardRepository $boardRepository, TaskRepository $taskRepository, TaskFileRepository $taskFileRepository): Response
+    {
+        $phase = (string) $request->query->get('phase', '');
+        $milestoneId = $phase === 'none' ? 0 : (ctype_digit($phase) ? (int) $phase : null);
+        $before = $request->query->getInt('before') ?: null;
+
+        // One extra tells us whether there are older ones to page to.
+        $notes = $this->noteRepository->findRecentForBoard($board, self::UPDATES_PAGE + 1, $before, $milestoneId);
+        $hasOlder = count($notes) > self::UPDATES_PAGE;
+        $notes = array_slice($notes, 0, self::UPDATES_PAGE);
+
+        $taskIds = array_values(array_unique(array_map(static fn (Note $n) => $n->getNoteableId(), $notes)));
+        $tasks = [];
+        foreach ($taskIds ? $taskRepository->findBy(['id' => $taskIds]) : [] as $task) {
+            $tasks[$task->getId()] = $task;
+        }
+
+        // Grouped by day, newest first (notes already are).
+        $days = [];
+        foreach ($notes as $note) {
+            $days[$note->getCreatedAt()->format('Y-m-d')][] = $note;
+        }
+
+        return $this->render('admin/plan/updates.html.twig', [
+            'board'        => $board,
+            'allBoards'    => $boardRepository->findBy([], ['createdAt' => 'ASC']),
+            'days'         => $days,
+            'tasks'        => $tasks,
+            'filesByNote'  => $taskFileRepository->findForNotes(array_map(static fn (Note $n) => $n->getId(), $notes)),
+            'noteCounts'   => $this->noteRepository->countForTasks($taskIds),
+            'phase'        => $phase,
+            'olderBefore'  => $hasOlder && $notes ? end($notes)->getId() : null,
+            'paged'        => $before !== null,
         ]);
     }
 
@@ -719,61 +766,152 @@ class AdminPlanController extends AbstractController
 
     /**
      * A task's discussion (see TaskDiscussion): its notes, oldest first, and a form to add one,
-     * optionally emailing it to everyone involved. The board opens it in the task modal (XHR gets
-     * just the discussion, and a post answers with it again, refreshed); a direct visit gets the
-     * full page.
+     * optionally emailing it to everyone involved. Files can come with a note (files[]): they're
+     * stored on the task (TaskFileUploader), shown with the note, and every task email links to all
+     * of the task's files. A note with only files says what was attached. The board opens this in
+     * the task modal (XHR gets just the discussion, and a post answers with it again, refreshed); a
+     * direct visit gets the full page.
      */
     #[Route('/tasks/{id}/discussion', name: 'app_admin_plan_task_discussion', requirements: ['id' => '\d+'], methods: ['GET', 'POST'])]
-    public function taskDiscussion(Request $request, Task $task, NoteRepository $noteRepository, TaskDiscussion $discussion): Response
+    public function taskDiscussion(Request $request, Task $task, TaskDiscussion $discussion, TaskFileUploader $uploader): Response
     {
-        $board = $task->getBoard();
-        if (!$board) {
+        if (!$task->getBoard()) {
             throw $this->createNotFoundException('This task isn\'t on a plan.');
         }
         /** @var User $user */
         $user = $this->getUser();
 
-        $error = $message = null;
+        $errors = [];
+        $message = null;
         $changed = false;
         if ($request->isMethod('POST')) {
             $content = trim((string) $request->request->get('content', ''));
-            if (!$this->isCsrfTokenValid('plan_task_discussion_' . $task->getId(), $request->request->get('_csrf_token'))) {
-                $error = 'Your session has expired. Reload the page and try again.';
-            } elseif ($content === '') {
-                $error = 'Write a note first.';
+            $uploads = array_values(array_filter($request->files->all('files')));
+            if ($request->request->count() === 0 && $request->files->count() === 0 && (int) $request->server->get('CONTENT_LENGTH') > 0) {
+                // Over post_max_size, PHP drops the whole post, token and all.
+                $errors[] = 'Those files are too large together. Attach up to 15MB at a time.';
+            } elseif (!$this->isCsrfTokenValid('plan_task_discussion_' . $task->getId(), $request->request->get('_csrf_token'))) {
+                $errors[] = 'Your session has expired. Reload the page and try again.';
+            } elseif ($content === '' && !$uploads) {
+                $errors[] = 'Write a note or attach a file first.';
             } else {
-                $result = $discussion->add($task, $user, $content, $request->request->all('mentions'), $request->request->getBoolean('email'));
-                $changed = true;
-                $names = static fn (array $users) => implode(', ', array_map(static fn (User $u) => $u->getDisplayName() ?: $u->getEmail(), $users));
-                $message = 'Note added.';
-                if ($result['added']) {
-                    $message .= ' ' . $names($result['added']) . (count($result['added']) === 1 ? ' is' : ' are') . ' now involved.';
-                }
-                if ($request->request->getBoolean('email')) {
-                    $message .= $result['emailed'] ? ' Emailed to ' . $names($result['emailed']) . '.' : ' Nobody else is involved yet, so no email went out.';
-                }
-                if ($result['failed']) {
-                    $error = 'The email to ' . $names($result['failed']) . ' couldn\'t be sent. The note is saved.';
-                }
-                if (!$request->isXmlHttpRequest()) {
-                    $this->addFlash('success', $message);
-                    if ($error) {
-                        $this->addFlash('error', $error);
+                $files = [];
+                foreach ($uploads as $upload) {
+                    $result = $uploader->upload($task, $upload, $user);
+                    if ($result instanceof TaskFile) {
+                        $files[] = $result;
+                    } else {
+                        $errors[] = $result;
                     }
-                    return $this->redirectToRoute('app_admin_plan_task_discussion', ['id' => $task->getId()]);
                 }
+
+                if ($content === '' && !$files) {
+                    // Only files were sent and none of them made it: nothing to add.
+                } else {
+                    if ($content === '') {
+                        $content = 'Attached ' . implode(', ', array_map(static fn (TaskFile $f) => $f->getOriginalFilename(), $files)) . '.';
+                    }
+                    $email  = $request->request->getBoolean('email');
+                    $result = $discussion->add($task, $user, $content, $request->request->all('mentions'), $email, null, $files);
+                    $changed = true;
+                    $names = static fn (array $users) => implode(', ', array_map(static fn (User $u) => $u->getDisplayName() ?: $u->getEmail(), $users));
+                    $message = $files ? sprintf('Note added with %d file%s.', count($files), count($files) === 1 ? '' : 's') : 'Note added.';
+                    if ($result['added']) {
+                        $message .= ' ' . $names($result['added']) . (count($result['added']) === 1 ? ' is' : ' are') . ' now involved.';
+                    }
+                    if ($email) {
+                        $message .= $result['emailed'] ? ' Emailed to ' . $names($result['emailed']) . '.' : ' Nobody else is involved yet, so no email went out.';
+                    }
+                    if ($result['failed']) {
+                        $errors[] = 'The email to ' . $names($result['failed']) . ' couldn\'t be sent. The note is saved.';
+                    }
+                }
+            }
+
+            if (!$request->isXmlHttpRequest() && ($changed || !$errors)) {
+                if ($message) {
+                    $this->addFlash('success', $message);
+                }
+                foreach ($errors as $error) {
+                    $this->addFlash('error', $error);
+                }
+                return $this->redirectToRoute('app_admin_plan_task_discussion', ['id' => $task->getId()]);
+            }
+        }
+
+        return $this->renderDiscussion($request, $task, $discussion, $errors, $message, $changed,
+            $errors && !$changed ? (string) $request->request->get('content', '') : '');
+    }
+
+    /** Opens (images, PDFs) or downloads one of a task's files, for anyone signed in to admin: the links in task emails come here. */
+    #[Route('/tasks/{id}/files/{fileId}', name: 'app_admin_plan_task_file', requirements: ['id' => '\d+', 'fileId' => '\d+'], methods: ['GET'])]
+    public function taskFileDownload(Task $task, int $fileId, TaskFileRepository $taskFileRepository, TaskFileUploader $uploader): Response
+    {
+        $file = $taskFileRepository->find($fileId);
+        if (!$file || $file->getTask() !== $task) {
+            throw $this->createNotFoundException('That file isn\'t on this task any more.');
+        }
+
+        return $this->redirect($uploader->getDownloadUrl($file));
+    }
+
+    /** Removes a file from a task: whoever uploaded it, or an owner. The note it came with stays. */
+    #[Route('/tasks/{id}/files/{fileId}/delete', name: 'app_admin_plan_task_file_delete', requirements: ['id' => '\d+', 'fileId' => '\d+'], methods: ['POST'])]
+    public function taskFileDelete(Request $request, Task $task, int $fileId, TaskFileRepository $taskFileRepository, TaskFileUploader $uploader, TaskDiscussion $discussion, EntityManagerInterface $em): Response
+    {
+        $file = $taskFileRepository->find($fileId);
+        $errors = [];
+        $message = null;
+        if (!$file || $file->getTask() !== $task) {
+            $errors[] = 'That file isn\'t on this task any more.';
+        } elseif (!$this->isCsrfTokenValid('plan_task_file_delete_' . $file->getId(), $request->request->get('_csrf_token'))) {
+            $errors[] = 'Your session has expired. Reload the page and try again.';
+        } elseif ($file->getUploadedBy() !== $this->getUser() && !$this->isGranted('ROLE_OWNER')) {
+            $errors[] = 'Only whoever uploaded a file can remove it.';
+        } else {
+            $message = $file->getOriginalFilename() . ' removed.';
+            $uploader->remove($file);
+            $task->getFiles()->removeElement($file);
+            $em->remove($file);
+            $em->flush();
+        }
+
+        if (!$request->isXmlHttpRequest()) {
+            if ($message) {
+                $this->addFlash('success', $message);
+            }
+            foreach ($errors as $error) {
+                $this->addFlash('error', $error);
+            }
+            return $this->redirectToRoute('app_admin_plan_task_discussion', ['id' => $task->getId()]);
+        }
+
+        return $this->renderDiscussion($request, $task, $discussion, $errors, $message, $message !== null);
+    }
+
+    /** @param string[] $errors */
+    private function renderDiscussion(Request $request, Task $task, TaskDiscussion $discussion, array $errors, ?string $message, bool $changed, string $draft = ''): Response
+    {
+        $files = $task->getFiles()->toArray();
+        $filesByNote = [];
+        foreach ($files as $file) {
+            if ($file->getNote()) {
+                $filesByNote[$file->getNote()->getId()][] = $file;
             }
         }
 
         return $this->render($request->isXmlHttpRequest() ? 'admin/plan/_task_discussion.html.twig' : 'admin/plan/task_discussion.html.twig', [
-            'board'    => $board,
-            'task'     => $task,
-            'notes'    => $noteRepository->findForTask($task->getId()),
-            'involved' => $discussion->involved($task),
-            'error'    => $error,
-            'message'  => $message,
-            'changed'  => $changed,
-            'draft'    => $error && !$changed ? (string) $request->request->get('content', '') : '',
+            'board'       => $task->getBoard(),
+            'task'        => $task,
+            'notes'       => $this->noteRepository->findForTask($task->getId()),
+            'involved'    => $discussion->involved($task),
+            'files'       => $files,
+            'filesByNote' => $filesByNote,
+            'maxBytes'    => TaskFileUploader::MAX_UPLOAD_BYTES,
+            'errors'      => $errors,
+            'message'     => $message,
+            'changed'     => $changed,
+            'draft'       => $draft,
         ]);
     }
 
@@ -840,7 +978,7 @@ class AdminPlanController extends AbstractController
     }
 
     #[Route('/tasks/{id}/delete', name: 'app_admin_plan_task_delete', requirements: ['id' => '\d+'], methods: ['POST'])]
-    public function taskDelete(Request $request, Task $task, EntityManagerInterface $em): Response
+    public function taskDelete(Request $request, Task $task, EntityManagerInterface $em, TaskFileUploader $uploader): Response
     {
         $board = $task->getBoard();
         if (!$this->isCsrfTokenValid('plan_task_delete_' . $task->getId(), $request->request->get('_csrf_token'))) {
@@ -848,6 +986,10 @@ class AdminPlanController extends AbstractController
             return $this->redirectToRoute('app_admin_plan_task_edit', ['id' => $task->getId()]);
         }
 
+        // Its files' rows go with it (cascade), but the stored files need removing from S3.
+        foreach ($task->getFiles() as $file) {
+            $uploader->remove($file);
+        }
         // Its discussion goes with it (notes point at their record by id, not a foreign key).
         $em->createQuery('DELETE FROM ' . Note::class . ' n WHERE n.noteableType = :type AND n.noteableId = :id')
             ->setParameters(['type' => Note::TYPE_TASK, 'id' => $task->getId()])

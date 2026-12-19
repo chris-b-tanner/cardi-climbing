@@ -5,7 +5,10 @@
   background and the answer replaces this) or on its own page. data-changed tells the modal to
   reload the board when it closes, so the card's note count is current. Styles and the "@" picker
   are in _task_form_assets.html.twig and _note_mentions_script.html.twig.
+  Files come with a note (files[]); they're listed under "Files" and under the note they came
+  with, and every task email links to them all. Links open via admin (TaskFileUploader).
 #}
+{% macro file_link(f) %}<a href="{{ path('app_admin_plan_task_file', {id: f.task.id, fileId: f.id}) }}" target="_blank" rel="noopener" class="discussion__file-link"><i class="bi {{ f.icon }}" aria-hidden="true"></i> {{ f.originalFilename }}</a>{% endmacro %}
 {% set others = involved|filter(u => u != app.user) %}
 <div class="discussion" data-discussion{{ changed ? ' data-changed' : '' }} data-task-id="{{ task.id }}">
   <p class="discussion__task">
@@ -20,8 +23,28 @@
     {% else %}{{ involved|map(u => u.displayName ?: u.email)|join(', ') }}{% endif %}
   </p>
 
+  {% if files is not empty %}
+    <div class="discussion__files">
+      <p class="discussion__files-title"><i class="bi bi-paperclip" aria-hidden="true"></i> Files ({{ files|length }})</p>
+      <ul>
+        {% for f in files %}
+          <li>
+            {{ _self.file_link(f) }}
+            <span class="discussion__file-meta">{{ f.formattedSize }}{{ f.uploadedBy ? ' · ' ~ (f.uploadedBy.shortName ?: f.uploadedBy.displayName) : '' }} · {{ f.uploadedAt|date('j M Y') }}</span>
+            {% if f.uploadedBy == app.user or is_granted('ROLE_OWNER') %}
+              <form method="post" action="{{ path('app_admin_plan_task_file_delete', {id: task.id, fileId: f.id}) }}" class="discussion__delete" data-task-form onsubmit="return confirm('Remove {{ f.originalFilename|e('js') }} from the task?');">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token('plan_task_file_delete_' ~ f.id) }}">
+                <button type="submit" data-keep-label title="Remove this file" aria-label="Remove {{ f.originalFilename }}"><i class="bi bi-trash"></i></button>
+              </form>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
   {% if message %}<div class="flash flash--success">{{ message }}</div>{% endif %}
-  {% if error %}<div class="flash flash--error">{{ error }}</div>{% endif %}
+  {% for error in errors %}<div class="flash flash--error">{{ error }}</div>{% endfor %}
 
   {% if notes is empty %}
     <p class="discussion__empty">No notes yet. Start the discussion below.</p>
@@ -41,12 +64,15 @@
             {% endif %}
           </div>
           <div class="discussion__text">{{ n.content|linkify|nl2br }}</div>
+          {% if filesByNote[n.id] is defined %}
+            <p class="discussion__attached"><i class="bi bi-paperclip" aria-hidden="true"></i>{% for f in filesByNote[n.id] %} {{ _self.file_link(f) }}{% endfor %}</p>
+          {% endif %}
         </li>
       {% endfor %}
     </ol>
   {% endif %}
 
-  <form method="post" action="{{ path('app_admin_plan_task_discussion', {id: task.id}) }}" class="discussion__form" data-task-form novalidate>
+  <form method="post" action="{{ path('app_admin_plan_task_discussion', {id: task.id}) }}" class="discussion__form" enctype="multipart/form-data" data-task-form novalidate>
     <input type="hidden" name="_csrf_token" value="{{ csrf_token('plan_task_discussion_' ~ task.id) }}">
     <div class="discussion__input">
       <textarea id="note-content-plantask-{{ task.id }}" name="content" class="form-control note-mention-input" rows="4"
@@ -55,6 +81,13 @@
       <div class="note-mention-menu" role="listbox" style="display:none;"></div>
       <div class="note-mention-ids"></div>
     </div>
+    <label class="discussion__attach">
+      <i class="bi bi-paperclip" aria-hidden="true"></i> Attach files
+      <input type="file" name="files[]" multiple data-max-bytes="{{ maxBytes }}"
+             accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.txt,.csv,.zip"
+             onchange="const n = this.closest('form').querySelector('.discussion__attach-names'); const total = Array.from(this.files).reduce((t, f) => t + f.size, 0); if (total > +this.dataset.maxBytes) { alert('Those files come to more than 15MB. Attach fewer at a time.'); this.value = ''; } n.textContent = Array.from(this.files).map(f => f.name).join(', ');">
+    </label>
+    <span class="discussion__attach-names"></span>
     <div class="discussion__actions">
       <label class="discussion__email">
         <input type="checkbox" name="email" value="1">
@@ -62,6 +95,6 @@
       </label>
       <button type="submit" class="btn btn--teal btn--sm">Add note</button>
     </div>
-    <p class="form-hint discussion__hint">Email replies are added here and sent on to everyone else involved, so the discussion can carry on by email. Adding a note makes you involved, so you hear the replies; anyone you @mention is added too.</p>
+    <p class="form-hint discussion__hint">Email replies are added here and sent on to everyone else involved, so the discussion can carry on by email. Adding a note makes you involved, so you hear the replies; anyone you @mention is added too. Files go on the task (up to 15MB at a time), and every task email links to them.</p>
   </form>
 </div>
