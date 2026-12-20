@@ -51,11 +51,37 @@ class TaskFileUploader
                 ? sprintf('%s is too large. Files can be up to 15MB.', $name)
                 : sprintf('%s didn\'t come through properly. Please try again.', $name);
         }
-        if ($file->getSize() > self::MAX_UPLOAD_BYTES) {
+
+        return $this->store($task, $name, (string) $file->getMimeType(), (int) $file->getSize(), fopen($file->getPathname(), 'rb'), $uploadedBy);
+    }
+
+    /**
+     * The same for a file that arrived as bytes, such as an email attachment. Its type is read
+     * from the content, not taken from the sender.
+     */
+    public function uploadContent(Task $task, string $filename, string $content, ?User $uploadedBy): TaskFile|string
+    {
+        return $this->store($task, $this->cleanName($filename), self::detectMime($content), strlen($content), $content, $uploadedBy);
+    }
+
+    public static function isAllowedType(string $mime): bool
+    {
+        return in_array($mime, self::ALLOWED_MIME_TYPES, true);
+    }
+
+    /** The type of a file, read from its content. */
+    public static function detectMime(string $content): string
+    {
+        return (string) ((new \finfo(FILEINFO_MIME_TYPE))->buffer($content) ?: 'application/octet-stream');
+    }
+
+    /** @param resource|string $body */
+    private function store(Task $task, string $name, string $mime, int $size, mixed $body, ?User $uploadedBy): TaskFile|string
+    {
+        if ($size > self::MAX_UPLOAD_BYTES) {
             return sprintf('%s is too large. Files can be up to 15MB.', $name);
         }
-        $mime = (string) $file->getMimeType();
-        if (!in_array($mime, self::ALLOWED_MIME_TYPES, true)) {
+        if (!self::isAllowedType($mime)) {
             return sprintf('%s isn\'t a type of file that can be attached. Use a PDF, image, Office or OpenDocument file, text, CSV or zip.', $name);
         }
 
@@ -66,14 +92,14 @@ class TaskFileUploader
             $this->s3Client->putObject([
                 'Bucket'      => $this->s3Bucket,
                 'Key'         => $key,
-                'Body'        => fopen($file->getPathname(), 'rb'),
+                'Body'        => $body,
                 'ContentType' => $mime,
             ]);
         } catch (S3Exception) {
             return sprintf('Something went wrong uploading %s. Please try again shortly.', $name);
         }
 
-        return new TaskFile($task, $key, $name, $mime, (int) $file->getSize(), $uploadedBy);
+        return new TaskFile($task, $key, $name, $mime, $size, $uploadedBy);
     }
 
     public function remove(TaskFile $file): void
@@ -99,7 +125,7 @@ class TaskFileUploader
     }
 
     /** The original name, minus any path and control characters, and kept to a length that fits the S3 key and column. */
-    private function cleanName(string $name): string
+    public function cleanName(string $name): string
     {
         $name = trim(preg_replace('/[\x00-\x1F\x7F\/\\\\]+/', '', basename($name)) ?? '');
         if ($name === '') {

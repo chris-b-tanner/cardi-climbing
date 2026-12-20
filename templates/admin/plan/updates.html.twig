@@ -3,10 +3,12 @@
 
 {#
   The plan's Updates (AdminPlanController::updates): the latest discussion notes on every task,
-  newest first, by day, to catch up quickly. Each links to its task's card; Reply opens the
+  newest first, by day, to catch up quickly. Each links to its task's page; Reply opens the
   task's discussion in the modal. Notes added since you last looked (kept in this browser only)
   are marked New.
 #}
+
+{% import 'admin/plan/_update_card.html.twig' as updates %}
 
 {% block content %}
 {{ include('admin/plan/_header.html.twig', {view: 'updates'}) }}
@@ -19,26 +21,9 @@
   .updates-day { margin: 0 0 1.5rem; }
   .updates-day > h2 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0 0 0.5rem; padding-bottom: 0.3rem; border-bottom: 1px solid var(--border); }
   .updates-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
-  .update { background: var(--white); border: 1px solid var(--border); border-left: 4px solid var(--phase, var(--border)); border-radius: var(--radius); padding: 0.65rem 0.85rem; }
-  .update__head { display: flex; flex-wrap: wrap; gap: 0.35rem 0.6rem; align-items: baseline; font-size: 0.8rem; color: var(--muted); }
-  .update__who { color: var(--black); font-weight: 600; font-size: 0.85rem; }
-  .update__task { font-weight: 600; color: var(--teal-dk); text-decoration: none; overflow-wrap: anywhere; }
-  .update__task:hover { text-decoration: underline; }
-  .update__task.is-done { text-decoration: line-through; color: var(--muted); }
-  .update__phase { display: inline-flex; gap: 0.3rem; align-items: center; }
-  .update__dot { width: 0.55rem; height: 0.55rem; border-radius: 2px; background: var(--phase, var(--border)); }
-  .update__time { margin-left: auto; white-space: nowrap; }
-  .update__new { display: none; font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; background: var(--teal); color: #fff; border-radius: 4px; padding: 0.05rem 0.4rem; }
-  .update.is-new .update__new { display: inline-block; }
-  .update__text { margin: 0.4rem 0 0; font-size: 0.9rem; line-height: 1.55; overflow-wrap: anywhere; max-height: 12rem; overflow-y: auto; }
-  .update__text a { color: var(--teal-dk); }
-  .update__foot { display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; align-items: center; margin-top: 0.45rem; font-size: 0.8rem; color: var(--muted); }
-  .update__foot a { color: var(--teal-dk); text-decoration: none; }
-  .update__foot a:hover { text-decoration: underline; }
-  .update__emailed { color: var(--teal-dk); }
-  .update__reply { margin-left: auto; }
   .updates-more { display: flex; gap: 0.75rem; align-items: center; margin-top: 0.5rem; font-size: 0.85rem; }
 </style>
+{{ include('admin/plan/_updates_assets.html.twig') }}
 
 <form class="updates-filters" method="get">
   <label>Phase
@@ -66,28 +51,7 @@
       <ol class="updates-list">
         {% for n in notes %}
           {% set task = tasks[n.noteableId] ?? null %}
-          {% if task %}
-            {% set m = task.milestone %}
-            {% set count = noteCounts[task.id] ?? 0 %}
-            <li class="update" data-note-id="{{ n.id }}"{% if m and m.color %} style="--phase: {{ m.color }};"{% endif %}>
-              <div class="update__head">
-                <span class="update__new">New</span>
-                <span class="update__who">{{ n.addedBy ? (n.addedBy.displayName ?: n.addedBy.email) : 'System' }}</span>
-                <span>on</span>
-                <a class="update__task{{ task.done ? ' is-done' : '' }}" href="{{ path('app_admin_plan_board', {id: board.id}|merge(task.done ? {hideDone: 0} : {})) }}#task-{{ task.id }}" title="Open the task on the board">{{ task.title }}</a>
-                <span class="update__phase"><span class="update__dot" aria-hidden="true"></span>{{ m ? m.title : 'Unscheduled' }}{{ task.stream ? ' · ' ~ task.stream.name : '' }}</span>
-                <span class="update__time" title="{{ n.createdAt|date('j M Y, H:i') }}">{{ n.createdAt|date('H:i') }}</span>
-              </div>
-              <div class="update__text">{{ n.content|linkify|nl2br }}</div>
-              <div class="update__foot">
-                {% for f in filesByNote[n.id] ?? [] %}
-                  <a href="{{ path('app_admin_plan_task_file', {id: task.id, fileId: f.id}) }}" target="_blank" rel="noopener"><i class="bi {{ f.icon }}" aria-hidden="true"></i> {{ f.originalFilename }}</a>
-                {% endfor %}
-                {% if n.emailSubject %}<span class="update__emailed" title="Emailed to everyone involved"><i class="bi bi-envelope"></i> Emailed</span>{% endif %}
-                <a href="{{ path('app_admin_plan_task_discussion', {id: task.id}) }}" class="update__reply" data-task-modal="Discussion"><i class="bi bi-reply"></i> Reply{% if count > 1 %} · {{ count }} notes{% endif %}</a>
-              </div>
-            </li>
-          {% endif %}
+          {% if task %}{{ updates.card(n, task, filesByNote[n.id] ?? [], noteCounts[task.id] ?? 0, true) }}{% endif %}
         {% endfor %}
       </ol>
     </section>

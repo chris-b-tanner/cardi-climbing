@@ -60,9 +60,10 @@
             {{ task.assignee ? task.assignee.shortName : 'Nobody yet' }} <i class="bi bi-pencil" aria-hidden="true"></i>
           </button>
         </dd>
-        {# Always there (hidden when nobody's linked) so the eye button can fill it in place. #}
-        <dt data-involves-label{{ task.contacts|length ? '' : ' hidden' }}>Involves</dt>
-        <dd data-involves{{ task.contacts|length ? '' : ' hidden' }}>{% for c in task.contacts %}<span title="{{ c.displayName ?: c.email }}">{{ c.shortName }}</span>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+        {% if task.contacts|length %}
+          <dt>Involves</dt>
+          <dd>{% for c in task.contacts %}<span title="{{ c.displayName ?: c.email }}">{{ c.shortName }}</span>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+        {% endif %}
       </dl>
       {% if task.costs|length %}
         <div class="plan-card__links">
@@ -95,10 +96,7 @@
       {% endif %}
       <div class="plan-card__actions">
         <a href="{{ path('app_admin_plan_task_new', {id: task.board.id, copy: task.id}) }}" class="btn btn--ghost btn--sm" data-task-modal="Copy task" title="Copy: new task with the same milestone, stream, tag, dates, dependencies and people" aria-label="Copy task"><i class="bi bi-copy"></i></a>
-        {% set involved = app.user in task.contacts %}
-        <button type="button" class="btn btn--sm plan-involve{{ involved ? ' is-on' : ' btn--ghost' }}" aria-pressed="{{ involved ? 'true' : 'false' }}"
-                data-involve-url="{{ path('app_admin_plan_task_involve', {id: task.id}) }}" data-csrf="{{ csrf_token('plan_task_involve_' ~ task.id) }}"
-                title="{{ involved ? 'You\'re involved — click to step back' : 'Not involved — click to get involved' }}" aria-label="I'm involved"><i class="bi bi-eye"></i></button>
+        <a href="{{ path('app_admin_plan_task', {id: task.id}) }}" class="btn btn--ghost btn--sm" title="Task page: updates beside all its details" aria-label="Open the task page"><i class="bi bi-box-arrow-up-right"></i></a>
         <a href="{{ path('app_admin_plan_task_discussion', {id: task.id}) }}" class="btn btn--ghost btn--sm" data-task-modal="Discussion" title="Discussion: notes and files, emailed to everyone involved if you like" aria-label="Discussion{{ noteCount ? ', ' ~ noteCount ~ (noteCount == 1 ? ' note' : ' notes') : '' }}"><i class="bi bi-chat-left-text"></i>{% if noteCount %} {{ noteCount }}{% endif %}</a>
         <a href="{{ path('app_admin_plan_task_edit', {id: task.id}) }}" class="btn btn--ghost btn--sm plan-card__edit" data-task-modal="Edit task"><i class="bi bi-pencil"></i> Edit</a>
       </div>
@@ -149,9 +147,8 @@
      (sticky only works within the box that's scrolling). Once scrolled, descriptions fold away. */
   .plan-scroll { overflow: auto; padding-bottom: 0.5rem; max-height: calc(100vh - 190px); min-height: 360px; }
   .plan-grid { --plan-col-w: 250px; display: grid; gap: 0.5rem; min-width: max-content; }
-  .plan-corner, .plan-lane { position: sticky; left: 0; z-index: 2; background: var(--bg); }
   .plan-col { position: sticky; top: 0; z-index: 3; }
-  .plan-corner { top: 0; z-index: 4; }
+  @media (max-width: 640px) { .plan-grid { --plan-col-w: min(250px, 78vw); } }
   .plan-scroll.is-scrolled .plan-col__desc, .plan-scroll.is-scrolled .plan-col__costs { display: none; }
   .plan-scroll.is-scrolled .plan-col { box-shadow: 0 4px 8px -6px rgba(0,0,0,0.25); }
   .plan-col {
@@ -170,9 +167,14 @@
   .plan-col__costs td { text-align: right; padding: 0.05rem 0; color: var(--black); }
   .plan-col__costs-total th, .plan-col__costs-total td { border-top: 1px solid var(--border); color: var(--black); font-weight: 700; }
 
-  .plan-lane { padding: 0.6rem 0.5rem 0 0; }
-  .plan-lane__name { display: block; font-size: 0.8rem; font-weight: 700; color: var(--black); border-left: 4px solid var(--lane, var(--border)); padding-left: 0.5rem; }
-  .plan-lane__count { display: block; font-size: 0.7rem; color: var(--muted); padding-left: 0.75rem; margin-top: 0.15rem; }
+  /* A stream: a heading row across every column, above that stream's cells. */
+  .plan-lane { grid-column: 1 / -1; margin-top: 0.6rem; border-top: 2px solid var(--lane, var(--border)); }
+  .plan-lane__label {
+    position: sticky; left: 0; display: inline-flex; align-items: baseline; gap: 0.5rem; margin: 0;
+    padding: 0.25rem 0.6rem 0.1rem 0; background: var(--bg); font-size: inherit;
+  }
+  .plan-lane__name { font-size: 0.85rem; font-weight: 700; color: var(--black); border-left: 4px solid var(--lane, var(--border)); padding-left: 0.5rem; }
+  .plan-lane__count { font-size: 0.7rem; font-weight: 400; color: var(--muted); }
 
   .plan-cell { background: rgba(255,255,255,0.55); border: 1px dashed var(--border); border-radius: var(--radius); padding: 0.5rem; min-height: 3rem; }
   .plan-group + .plan-group { margin-top: 0.6rem; }
@@ -242,9 +244,6 @@
   .plan-note { color: #b45309; font-size: 0.7rem; }
   .plan-card__actions { display: flex; gap: 0.4rem; align-items: center; margin-top: 0.6rem; }
   .plan-card__edit { margin-left: auto; }
-  .plan-involve.is-on { background: #6b7280; border: 1px solid #6b7280; color: #fff; }
-  .plan-involve.is-on:hover { opacity: 0.85; }
-  .plan-involve.is-saving { opacity: 0.55; pointer-events: none; }
   .plan-card dt[hidden], .plan-card dd[hidden] { display: none; }
   .plan-cell__add { display: block; font-size: 0.72rem; color: var(--muted); text-decoration: none; padding: 0.2rem 0.3rem; border-radius: 4px; opacity: 0.55; }
   .plan-cell:hover .plan-cell__add, .plan-cell__add:focus { opacity: 1; }
@@ -278,9 +277,8 @@
 {% set streams = board.streams.toArray|merge(hasNoStream ? [null] : []) %}
 
 <div class="plan-scroll" id="plan-scroll">
-  <div class="plan-grid" style="grid-template-columns: 9rem repeat({{ milestones|length }}, var(--plan-col-w));"
+  <div class="plan-grid" style="grid-template-columns: repeat({{ milestones|length }}, var(--plan-col-w));"
        data-move-token="{{ csrf_token('plan_task_move_' ~ board.id) }}">
-    <div class="plan-corner"></div>
     {% for m in milestones %}
       {% if m %}
         <div class="plan-col" style="--col: {{ m.color ?: 'var(--teal)' }};">
@@ -314,9 +312,12 @@
       {% set sid = s ? s.id : 0 %}
       {% set laneCount = 0 %}
       {% for m in milestones %}{% set laneCount = laneCount + (cells[m ? m.id : 0][sid] ?? [])|length %}{% endfor %}
+      {# The stream as a heading across the whole board, its name kept in view when scrolling sideways. #}
       <div class="plan-lane" style="--lane: {{ s and s.color ? s.color : 'var(--border)' }};">
-        <span class="plan-lane__name">{{ s ? s.name : 'No stream' }}</span>
-        <span class="plan-lane__count">{{ laneCount }} {{ laneCount == 1 ? 'task' : 'tasks' }}</span>
+        <h3 class="plan-lane__label">
+          <span class="plan-lane__name">{{ s ? s.name : 'No stream' }}</span>
+          <span class="plan-lane__count">{{ laneCount }} {{ laneCount == 1 ? 'task' : 'tasks' }}</span>
+        </h3>
       </div>
       {% for m in milestones %}
         <div class="plan-cell" data-milestone="{{ m ? m.id : 0 }}" data-stream="{{ sid }}">{{ _self.cell(cells[m ? m.id : 0][sid] ?? [], board, today, m, s, noteCounts, filesByTask) }}</div>
@@ -390,41 +391,6 @@
           else if (!err || !err.error) alert('Couldn\'t save that step. Check your connection and try again.');
         })
         .finally(function () { item.classList.remove('is-saving'); });
-    });
-  })();
-
-  // ── The eye button: toggle whether I'm one of the task's linked people, in place. ──
-  (function () {
-    const esc = function (t) { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; };
-    const paint = function (button, on) {
-      button.classList.toggle('is-on', on);
-      button.classList.toggle('btn--ghost', !on);
-      button.setAttribute('aria-pressed', on ? 'true' : 'false');
-      button.title = on ? 'You\'re involved — click to step back' : 'Not involved — click to get involved';
-    };
-    document.addEventListener('click', function (e) {
-      const button = e.target.closest('.plan-involve');
-      if (!button || button.classList.contains('is-saving')) return;
-      const was = button.classList.contains('is-on');
-      paint(button, !was);
-      button.classList.add('is-saving');
-      const body = new FormData();
-      body.append('_csrf_token', button.dataset.csrf);
-      fetch(button.dataset.involveUrl, {method: 'POST', body: body, headers: {'X-Requested-With': 'XMLHttpRequest'}})
-        .then(function (r) { return r.json().then(function (data) { return {ok: r.ok, data: data}; }); })
-        .then(function (res) {
-          if (!res.ok) throw res.data;
-          paint(button, res.data.involved);
-          const card = button.closest('.plan-card');
-          const dd = card.querySelector('[data-involves]'), dt = card.querySelector('[data-involves-label]');
-          dd.innerHTML = res.data.people.map(function (p) { return '<span title="' + esc(p.name) + '">' + esc(p.short) + '</span>'; }).join(', ');
-          dd.hidden = dt.hidden = res.data.people.length === 0;
-        })
-        .catch(function (err) {
-          paint(button, was);
-          alert(err && err.error ? err.error : 'Couldn\'t save that. Check your connection and try again.');
-        })
-        .finally(function () { button.classList.remove('is-saving'); });
     });
   })();
 

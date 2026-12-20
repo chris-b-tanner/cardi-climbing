@@ -103,7 +103,13 @@
       html.admin-nav-collapsed .admin-nav__link .bi { font-size: 1.05rem; }
       html.admin-nav-collapsed .admin-nav__link .admin-nav__badge { position: absolute; top: 0.3rem; right: 0.35rem; padding: 0.05rem 0.25rem; }
     }
-    @media (max-width: 860px) { .admin-nav-toggle { display: none; } }
+    /* The toggle's icon: the sidebar rail on desktop, a menu (hamburger) on a phone. */
+    .admin-nav-toggle__menu { display: none; }
+    @media (max-width: 860px) {
+      .admin-nav-toggle { font-size: 1.15rem; padding: 0.2rem 0.5rem; }
+      .admin-nav-toggle__rail { display: none; }
+      .admin-nav-toggle__menu { display: inline; }
+    }
 
     .admin-topbar {
       display: flex; align-items: center; justify-content: flex-end;
@@ -118,7 +124,6 @@
       border-radius: 6px; font-size: 0.78rem; flex-shrink: 0;
     }
     .admin-topbar__link:hover { border-color: #9ca3af; color: var(--black); }
-    .admin-topbar__form { margin: 0; display: flex; }
     button.admin-topbar__link { background: none; font: inherit; font-size: 0.78rem; cursor: pointer; line-height: inherit; }
     .admin-topbar__link .bi { font-size: 0.95rem; vertical-align: -0.1em; }
 
@@ -136,24 +141,31 @@
 
     .admin-wrap { margin: 0 auto; padding: 1.5rem 1.5rem 3rem; }
 
+    /* Phones: the menu is a drawer that slides in from the left over the page, opened from the top
+       bar's menu button (html.admin-nav-open), and closed by the backdrop, Escape or picking a link. */
+    .admin-nav-backdrop { display: none; }
     @media (max-width: 860px) {
-      .admin-shell { flex-direction: column; }
       .admin-sidebar {
-        width: 100%; height: auto; position: static;
-        flex-direction: row; align-items: stretch; overflow-x: auto;
+        position: fixed; top: 0; left: 0; bottom: 0; z-index: 1000;
+        width: min(280px, 85vw); height: 100vh; height: 100dvh;
+        transform: translateX(-100%); visibility: hidden;
+        transition: transform 0.2s ease, visibility 0s linear 0.2s;
+        box-shadow: none;
       }
-      .admin-sidebar__brand {
-        display: none;
+      html.admin-nav-open .admin-sidebar {
+        transform: none; visibility: visible;
+        transition: transform 0.2s ease, visibility 0s;
+        box-shadow: 4px 0 24px rgba(0,0,0,0.25);
       }
-      .admin-nav { display: flex; padding: 0; overflow-y: visible; }
-      .admin-nav__link {
-        border-left: none; border-bottom: 3px solid transparent;
-        white-space: nowrap;
+      .admin-nav { flex: 1; min-height: 0; }
+      html.admin-nav-open .admin-nav-backdrop {
+        display: block; position: fixed; inset: 0; z-index: 999; background: rgba(0,0,0,0.35);
       }
-      .admin-nav__link.is-active { border-left-color: transparent; border-bottom-color: var(--teal); }
-      /* Dashboard is the first, most-clicked item — shrink it to just its icon on mobile to leave
-         more room for the rest of the (horizontally-scrolling) nav; every other item keeps its text. */
-      .admin-nav__link--dashboard .admin-nav__label { display: none; }
+      html.admin-nav-open, html.admin-nav-open body { overflow: hidden; }
+      .admin-topbar { padding: 0.65rem 1rem; }
+    }
+    @media (max-width: 860px) and (prefers-reduced-motion: reduce) {
+      .admin-sidebar, html.admin-nav-open .admin-sidebar { transition: none; }
     }
 
     .flash { padding: 0.75rem 1rem; border-radius: var(--radius); margin-bottom: 1rem; font-size: 0.875rem; }
@@ -540,22 +552,14 @@
     </ul>
   </aside>
 
+  <div class="admin-nav-backdrop" id="admin-nav-backdrop" aria-hidden="true"></div>
+
   <div class="admin-main">
     <div class="admin-topbar">
       <button type="button" class="admin-nav-toggle" id="admin-nav-toggle" aria-controls="admin-sidebar"
-              aria-expanded="true" title="Collapse menu"><i class="bi bi-layout-sidebar"></i></button>
+              aria-expanded="true" title="Collapse menu"><i class="bi bi-layout-sidebar admin-nav-toggle__rail" aria-hidden="true"></i><i class="bi bi-list admin-nav-toggle__menu" aria-hidden="true"></i></button>
       {% if app.user %}
         <span class="admin-topbar__user">{{ app.user.firstName ?? app.user.email }}</span>
-      {% endif %}
-      {% if is_granted('ROLE_TEAM') %}
-        {# Quick sale for a walk-in: starts a draft order under the shared anonymous customer. #}
-        {% set anonId = constant('App\\Entity\\User::ANON_CUSTOMER_ID') %}
-        <form method="post" action="{{ path('app_admin_sale_new', {userId: anonId}) }}" class="admin-topbar__form">
-          <input type="hidden" name="_csrf_token" value="{{ csrf_token('admin_sale_new_' ~ anonId) }}">
-          <button type="submit" class="admin-topbar__link" title="New sale (anonymous customer)" aria-label="New sale for an anonymous customer">
-            <i class="bi bi-cart-plus" aria-hidden="true"></i>
-          </button>
-        </form>
       {% endif %}
       <a href="{{ path('app_account') }}" class="admin-topbar__link">My account</a>
       <a href="{{ path('app_logout') }}" class="admin-topbar__link">Sign out</a>
@@ -681,13 +685,45 @@
         if (link.dataset.navName) { if (collapsed) link.title = link.dataset.navName; else link.removeAttribute('title'); }
       });
     }
-    apply(root.classList.contains('admin-nav-collapsed'));
+    // On a phone the same button opens and closes the menu as a drawer instead (not remembered).
+    const phone = window.matchMedia('(max-width: 860px)');
+    const sidebar = document.getElementById('admin-sidebar');
+    function setDrawer(open) {
+      root.classList.toggle('admin-nav-open', open);
+      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      toggle.title = open ? 'Close menu' : 'Open menu';
+      toggle.setAttribute('aria-label', toggle.title);
+      if (open) { const first = sidebar.querySelector('.admin-nav__link.is-active, .admin-nav__link'); if (first) first.focus({preventScroll: true}); }
+    }
+    function sync() {
+      if (phone.matches) {
+        root.classList.remove('admin-nav-collapsed');   // the drawer always shows names
+        links.forEach(function (link) { if (link.dataset.navName) link.removeAttribute('title'); });
+        setDrawer(false);
+      } else {
+        root.classList.remove('admin-nav-open');
+        let saved = false;
+        try { saved = localStorage.getItem('adminNavCollapsed') === '1'; } catch (e) {}
+        apply(saved);
+      }
+    }
+    sync();
+    (phone.addEventListener ? phone.addEventListener.bind(phone, 'change') : phone.addListener.bind(phone))(sync);
+
     toggle.addEventListener('click', function () {
+      if (phone.matches) { setDrawer(!root.classList.contains('admin-nav-open')); return; }
       const collapsed = !root.classList.contains('admin-nav-collapsed');
       apply(collapsed);
       try { localStorage.setItem('adminNavCollapsed', collapsed ? '1' : '0'); } catch (e) {}
       // Let pages that lay out from the window width (e.g. the Gantt's arrows) redraw.
       window.dispatchEvent(new Event('resize'));
+    });
+    document.getElementById('admin-nav-backdrop').addEventListener('click', function () { setDrawer(false); toggle.focus(); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && root.classList.contains('admin-nav-open')) { setDrawer(false); toggle.focus(); }
+    });
+    sidebar.addEventListener('click', function (e) {
+      if (phone.matches && e.target.closest('a')) root.classList.remove('admin-nav-open');
     });
   })();
 </script>

@@ -280,6 +280,11 @@ class AdminNoteController extends AbstractController
         $em->flush();
 
         $this->addFlash('success', 'Note deleted.');
+        // A page can ask to come back to itself (a plan task's page does), as long as it's in admin.
+        $back = (string) $request->request->get('returnTo', '');
+        if (str_starts_with($back, '/admin/') && !str_contains($back, '//')) {
+            return $this->redirect($back);
+        }
         return $this->redirectForNoteable($type, $id);
     }
 

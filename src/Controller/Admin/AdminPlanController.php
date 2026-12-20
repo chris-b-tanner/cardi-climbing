@@ -739,28 +739,23 @@ class AdminPlanController extends AbstractController
     }
 
     /**
-     * The board card's eye button: adds the signed-in team member to the task's linked people, or
-     * takes them off (XHR, JSON back with who's now involved). Only team members can be linked.
+     * A task's own page, the one task emails link to: its updates (discussion notes) newest first
+     * on the left, with a box to add one, and everything about the task on the right. Status,
+     * assignee and the edit form work as they do on the board, and come back here.
      */
-    #[Route('/tasks/{id}/involve', name: 'app_admin_plan_task_involve', requirements: ['id' => '\d+'], methods: ['POST'])]
-    public function taskInvolve(Request $request, Task $task, EntityManagerInterface $em): JsonResponse
+    #[Route('/tasks/{id}', name: 'app_admin_plan_task', requirements: ['id' => '\d+'], methods: ['GET'])]
+    public function taskShow(Task $task, TaskDiscussion $discussion, TaskFileRepository $taskFileRepository): Response
     {
-        /** @var User $user */
-        $user = $this->getUser();
-        if (!$this->isCsrfTokenValid('plan_task_involve_' . $task->getId(), $request->request->get('_csrf_token'))) {
-            return $this->json(['error' => 'Access denied.'], 403);
-        }
-        if (!$user->isStaff()) {
-            return $this->json(['error' => 'Only team members can be linked to a task.'], 403);
-        }
+        $notes = array_reverse($this->noteRepository->findForTask($task->getId()));
 
-        $involved = !$task->getContacts()->contains($user);
-        $involved ? $task->addContact($user) : $task->removeContact($user);
-        $em->flush();
-
-        return $this->json([
-            'involved' => $involved,
-            'people'   => $task->getContacts()->map(static fn (User $u) => ['short' => $u->getShortName(), 'name' => $u->getDisplayName() ?: $u->getEmail()])->getValues(),
+        return $this->render('admin/plan/task.html.twig', [
+            'task'        => $task,
+            'board'       => $task->getBoard(),
+            'notes'       => $notes,
+            'filesByNote' => $taskFileRepository->findForNotes(array_map(static fn (Note $n) => $n->getId(), $notes)),
+            'involved'    => $discussion->involved($task),
+            'maxBytes'    => TaskFileUploader::MAX_UPLOAD_BYTES,
+            'today'       => new \DateTimeImmutable('today'),
         ]);
     }
 
@@ -836,14 +831,16 @@ class AdminPlanController extends AbstractController
                 }
             }
 
-            if (!$request->isXmlHttpRequest() && ($changed || !$errors)) {
+            // From the task page (back=task): straight back there, with how it went.
+            $toTask = $request->request->get('back') === 'task';
+            if (!$request->isXmlHttpRequest() && ($changed || !$errors || $toTask)) {
                 if ($message) {
                     $this->addFlash('success', $message);
                 }
                 foreach ($errors as $error) {
                     $this->addFlash('error', $error);
                 }
-                return $this->redirectToRoute('app_admin_plan_task_discussion', ['id' => $task->getId()]);
+                return $this->redirectToRoute($toTask ? 'app_admin_plan_task' : 'app_admin_plan_task_discussion', ['id' => $task->getId()]);
             }
         }
 
@@ -891,7 +888,7 @@ class AdminPlanController extends AbstractController
             foreach ($errors as $error) {
                 $this->addFlash('error', $error);
             }
-            return $this->redirectToRoute('app_admin_plan_task_discussion', ['id' => $task->getId()]);
+            return $this->redirectToRoute($request->request->get('back') === 'task' ? 'app_admin_plan_task' : 'app_admin_plan_task_discussion', ['id' => $task->getId()]);
         }
 
         return $this->renderDiscussion($request, $task, $discussion, $errors, $message, $message !== null);

@@ -17,6 +17,17 @@
     padding: 0.2rem 1.8rem 0.2rem 0.5rem; border: 1px solid var(--border); border-radius: 6px; background-color: #fff;
     max-width: min(420px, 70vw); cursor: pointer;
   }
+  @media (max-width: 640px) { .plan-actions--desktop { display: none !important; } }
+  /* Filters: always shown on a wide screen; on a phone, folded behind the Filters button. */
+  .plan-views .plan-filter-toggle { display: none; cursor: pointer; align-items: center; gap: 0.35rem; }
+  .plan-filter-toggle__count { display: inline-block; min-width: 1.1rem; padding: 0 0.3rem; border-radius: 999px; background: var(--teal); color: #fff; font-size: 0.7rem; font-weight: 700; line-height: 1.1rem; text-align: center; }
+  @media (max-width: 640px) {
+    .plan-views .plan-filter-toggle { display: inline-flex; }
+    .plan-filters { display: none; }
+    .plan-filters.is-open { display: flex; }
+    .plan-search input { width: 100%; max-width: none; }
+    .plan-search { flex: 1 1 100%; }
+  }
   .plan-views .pos-tab { text-decoration: none; display: inline-flex; gap: 0.35rem; align-items: center; }
 </style>
 
@@ -42,10 +53,19 @@
       <a href="{{ path('app_admin_plan_budget', {id: board.id}) }}" class="pos-tab{{ view == 'budget' ? ' is-active' : '' }}"><i class="bi bi-cash-coin"></i> Budget</a>
       <a href="{{ path('app_admin_plan_updates', {id: board.id}) }}" class="pos-tab{{ view == 'updates' ? ' is-active' : '' }}"><i class="bi bi-chat-left-text"></i> Updates</a>
       <a href="{{ path('app_admin_plan_mine') }}" class="pos-tab{{ view == 'mine' ? ' is-active' : '' }}"><i class="bi bi-person-check"></i> My tasks</a>
+      {% if view in ['board', 'gantt'] %}
+        {# Phones only: the filters fold away behind this; the number is how many are in use. #}
+        {% set filtersOn = keep|filter((v, k) => k != 'hideDone' and v is not same as('') and v is not null)|length + (hideDone ? 0 : 1) %}
+        <button type="button" class="pos-tab plan-filter-toggle{{ filtersOn ? ' is-filtered' : '' }}" aria-controls="plan-filters" aria-expanded="false"
+                onclick="const f = document.getElementById('plan-filters'); const open = f.classList.toggle('is-open'); this.setAttribute('aria-expanded', open ? 'true' : 'false');">
+          <i class="bi bi-funnel"></i> Filters{% if filtersOn %} <span class="plan-filter-toggle__count">{{ filtersOn }}</span>{% endif %}
+        </button>
+      {% endif %}
     </div>
   </div>
   {% if view != 'mine' %}
-  <div class="btn-row">
+  {# On a phone the board keeps to the tasks: adding and editing are left to a bigger screen (or the cell's "+ Task"). #}
+  <div class="btn-row{{ view == 'board' ? ' plan-actions--desktop' : '' }}">
     {% if is_granted('ROLE_ADMIN') %}
       <a href="{{ path('app_admin_settings_plan_edit', {id: board.id}) }}" class="btn btn--ghost btn--sm" title="Edit plan: name, description, streams and tags" aria-label="Edit plan"><i class="bi bi-pencil"></i></a>
     {% endif %}
@@ -57,7 +77,7 @@
 
 {% if view in ['board', 'gantt'] %}
 
-<form class="plan-filters" method="get">
+<form class="plan-filters" id="plan-filters" method="get">
   <span class="plan-search">
     <i class="bi bi-search" aria-hidden="true"></i>
     <input type="search" name="q" value="{{ currentSearch }}" placeholder="Search tasks…" aria-label="Search task titles and descriptions" autocomplete="off">

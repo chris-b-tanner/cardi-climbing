@@ -1,0 +1,233 @@
+{% extends 'admin/base.html.twig' %}
+{% import 'admin/plan/_status_menu.html.twig' as status_menu %}
+{% import 'admin/plan/_update_card.html.twig' as updates %}
+{% block title %}{{ task.title }}{{ board ? ' — ' ~ board.name : '' }} — Plan{% endblock %}
+
+{#
+  A task's own page (AdminPlanController::taskShow), where task emails' "View this task" lands:
+  its updates (discussion notes) newest first on the left, with a box to add one, and the task's
+  details on the right. Adding posts to the discussion (back=task brings it back here); status,
+  assignee and Edit work as on the board and reload this page.
+#}
+
+{% block content %}
+{% set here = path('app_admin_plan_task', {id: task.id}) %}
+{% set others = involved|filter(u => u != app.user) %}
+{% set overdue = task.isOverdue(today) %}
+
+<style>
+  .task-page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); gap: 1.5rem; align-items: start; }
+  @media (max-width: 860px) { .task-page { grid-template-columns: minmax(0, 1fr); } .task-side { order: -1; } }
+  .task-page h2 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0 0 0.6rem; }
+  .task-updates__list { list-style: none; margin: 1rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+  .task-compose { background: var(--white); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.75rem; }
+  .task-compose textarea { width: 100%; }
+  .task-side { background: var(--white); border: 1px solid var(--border); border-top: 4px solid var(--phase, var(--border)); border-radius: var(--radius); padding: 1rem; position: sticky; top: 1rem; }
+  .task-side__title { font-size: 1.15rem; margin: 0 0 0.6rem; overflow-wrap: anywhere; }
+  .task-side__title.is-done { text-decoration: line-through; color: var(--muted); }
+  .task-side__actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 1rem; }
+  .task-side dl { display: grid; grid-template-columns: auto 1fr; gap: 0.35rem 0.8rem; margin: 0 0 1rem; font-size: 0.85rem; }
+  .task-side dt { color: var(--muted); }
+  .task-side dd { margin: 0; overflow-wrap: anywhere; }
+  .task-side .is-overdue { color: var(--red); font-weight: 600; }
+  .task-side__note { font-size: 0.75rem; color: var(--muted); }
+  .task-side__section { border-top: 1px solid var(--border); padding-top: 0.75rem; margin-top: 0.75rem; font-size: 0.85rem; }
+  .task-side__section h3 { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0 0 0.4rem; }
+  .task-side__section ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+  .task-side__section li { display: flex; gap: 0.4rem; align-items: baseline; }
+  .task-side__section li.is-done a { text-decoration: line-through; color: var(--muted); }
+  .task-side__section a { color: var(--teal-dk); text-decoration: none; overflow-wrap: anywhere; }
+  .task-side__section a:hover { text-decoration: underline; }
+  .task-side__meta { font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+  .task-side__desc { font-size: 0.88rem; line-height: 1.55; overflow-wrap: anywhere; }
+  .task-side__desc p, .task-side__desc .checklist { margin: 0 0 0.5rem; }
+  .task-side__desc .checklist { list-style: none; padding: 0; }
+  .task-side__desc .checklist__item { display: flex; gap: 0.4rem; align-items: baseline; }
+  .task-side__desc .checklist__item.is-done .bi { color: var(--teal); }
+  .task-side__desc .checklist__item.is-done span { color: var(--muted); text-decoration: line-through; }
+  .task-side__desc a { color: var(--teal-dk); }
+  .task-costs { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .task-costs td { padding: 0.2rem 0; vertical-align: top; }
+  .task-costs .amt { text-align: right; white-space: nowrap; }
+  .task-costs .muted { color: var(--muted); font-size: 0.75rem; }
+  .task-costs tr.total td { border-top: 1px solid var(--border); font-weight: 700; padding-top: 0.3rem; }
+  .task-side__delete { display: inline; margin: 0; margin-left: auto; }
+  .task-side__delete button { border: 0; background: none; padding: 0; color: var(--muted); cursor: pointer; font-size: 0.8rem; }
+  .task-side__delete button:hover { color: var(--red); }
+  .plan-tag { display: inline-block; font-size: 0.7rem; font-weight: 600; padding: 0.1rem 0.45rem; border-radius: 4px; }
+  .plan-assign { font: inherit; border: 0; background: none; padding: 0; color: var(--teal-dk); cursor: pointer; }
+  .plan-assign.is-empty { color: var(--muted); font-style: italic; }
+  .plan-assign .bi { font-size: 0.7rem; }
+</style>
+{{ include('admin/plan/_updates_assets.html.twig') }}
+
+<div class="page-header">
+  <h1>
+    <a href="{{ path('app_admin_plan') }}" class="page-header__crumb">Plan</a> &raquo;
+    {% if board %}<a href="{{ path('app_admin_plan_board', {id: board.id}) }}" class="page-header__crumb">{{ board.name }}</a> &raquo;{% endif %}
+    Task
+  </h1>
+  <div class="btn-row">
+    {% if board %}
+      <a href="{{ path('app_admin_plan_updates', {id: board.id}) }}" class="btn btn--ghost btn--sm"><i class="bi bi-chat-left-text"></i> All updates</a>
+      <a href="{{ path('app_admin_plan_board', {id: board.id}|merge(task.done ? {hideDone: 0} : {})) }}#task-{{ task.id }}" class="btn btn--ghost btn--sm"><i class="bi bi-kanban"></i> Show on board</a>
+    {% endif %}
+    <a href="{{ path('app_admin_plan_task_edit', {id: task.id}) }}" class="btn btn--teal btn--sm" data-task-modal="Edit task"><i class="bi bi-pencil"></i> Edit</a>
+  </div>
+</div>
+
+<div class="task-page">
+  <section class="task-updates" aria-labelledby="task-updates-title">
+    <h2 id="task-updates-title">Updates{% if notes|length %} ({{ notes|length }}){% endif %}</h2>
+
+    {% if board %}
+      <form method="post" action="{{ path('app_admin_plan_task_discussion', {id: task.id}) }}" class="task-compose discussion__form" enctype="multipart/form-data">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('plan_task_discussion_' ~ task.id) }}">
+        <input type="hidden" name="back" value="task">
+        <div class="discussion__input">
+          <textarea id="note-content-plantask-{{ task.id }}" name="content" class="form-control note-mention-input" rows="3"
+                    placeholder="Add an update… type @ to bring a team member in" aria-label="Update"
+                    data-staff-url="{{ path('app_admin_note_staff_list') }}" data-current-user-id="{{ app.user.id }}"></textarea>
+          <div class="note-mention-menu" role="listbox" style="display:none;"></div>
+          <div class="note-mention-ids"></div>
+        </div>
+        <label class="discussion__attach">
+          <i class="bi bi-paperclip" aria-hidden="true"></i> Attach files
+          <input type="file" name="files[]" multiple data-max-bytes="{{ maxBytes }}"
+                 accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.txt,.csv,.zip"
+                 onchange="const n = this.closest('form').querySelector('.discussion__attach-names'); const total = Array.from(this.files).reduce((t, f) => t + f.size, 0); if (total > +this.dataset.maxBytes) { alert('Those files come to more than 15MB. Attach fewer at a time.'); this.value = ''; } n.textContent = Array.from(this.files).map(f => f.name).join(', ');">
+        </label>
+        <span class="discussion__attach-names"></span>
+        <div class="discussion__actions">
+          <label class="discussion__email">
+            <input type="checkbox" name="email" value="1">
+            Email it to everyone involved{% if others is not empty %} <span>({{ others|map(u => u.shortName)|join(', ') }}, and a copy to you)</span>{% else %} <span>(just you so far)</span>{% endif %}
+          </label>
+          <button type="submit" class="btn btn--teal btn--sm">Add update</button>
+        </div>
+      </form>
+    {% endif %}
+
+    {% if notes is empty %}
+      <p class="discussion__empty" style="margin-top:1rem;">No updates yet.{{ board ? ' Add the first one above.' : '' }}</p>
+    {% else %}
+      <ol class="task-updates__list">
+        {% for n in notes %}{{ updates.card(n, task, filesByNote[n.id] ?? [], 0, false, here) }}{% endfor %}
+      </ol>
+    {% endif %}
+  </section>
+
+  <aside class="task-side"{% if task.milestone and task.milestone.color %} style="--phase: {{ task.milestone.color }};"{% endif %} aria-label="Task details">
+    <h1 class="task-side__title{{ task.done ? ' is-done' : '' }}">{{ task.title }}</h1>
+    <div class="task-side__actions">
+      {{ status_menu.button(task) }}
+      {% if task.tag %}<span class="plan-tag" style="background:{{ task.tag.effectiveColor }};color:{{ task.tag.textColor }};">{{ task.tag.name }}</span>{% endif %}
+      {% if task.blocked %}<span class="task-side__note"><i class="bi bi-lock-fill"></i> Waiting on another task</span>{% endif %}
+    </div>
+
+    <dl>
+      {% if board %}<dt>Plan</dt><dd>{{ board.name }}</dd>{% endif %}
+      <dt>Phase</dt><dd>{{ task.milestone ? task.milestone.title : 'Unscheduled' }}{% if task.milestone and task.milestone.endDate %} <span class="task-side__note">ends {{ task.milestone.endDate|date('j M') }}</span>{% endif %}</dd>
+      {% if task.stream %}<dt>Stream</dt><dd>{{ task.stream.name }}</dd>{% endif %}
+      {% if task.startDate %}<dt>Start</dt><dd>{{ task.startDate|date('D j M Y') }}</dd>{% endif %}
+      <dt>Deadline</dt>
+      <dd>
+        {% if task.dueDate %}
+          <span class="{{ overdue ? 'is-overdue' : '' }}">{{ task.dueDate|date('D j M Y') }}</span>
+          {% if overdue %} <span class="task-side__note">overdue</span>{% elseif task.pastMilestone %} <span class="task-side__note">after this phase ends</span>{% endif %}
+        {% else %}<span class="task-side__note">None</span>{% endif %}
+      </dd>
+      <dt>Assigned to</dt>
+      <dd>
+        <button type="button" class="plan-assign plan-assign-trigger{{ task.assignee ? '' : ' is-empty' }}"
+                data-assign-url="{{ path('app_admin_plan_task_assign', {id: task.id, returnTo: here}) }}"
+                data-csrf="{{ csrf_token('plan_task_assign_' ~ task.id) }}" title="Change who it's assigned to">
+          {{ task.assignee ? (task.assignee.displayName ?: task.assignee.email) : 'Nobody yet' }} <i class="bi bi-pencil" aria-hidden="true"></i>
+        </button>
+      </dd>
+      <dt>Involved</dt>
+      <dd>{{ involved is empty ? 'Nobody yet' : involved|map(u => u.displayName ?: u.email)|join(', ') }}</dd>
+      <dt>Created</dt>
+      <dd>{{ task.createdAt|date('j M Y') }}{{ task.createdBy ? ' by ' ~ (task.createdBy.displayName ?: task.createdBy.email) : '' }}</dd>
+      {% if task.done and task.completedAt %}
+        <dt>Done</dt>
+        <dd>{{ task.completedAt|date('j M Y') }}{{ task.completedBy ? ' by ' ~ (task.completedBy.displayName ?: task.completedBy.email) : '' }}</dd>
+      {% endif %}
+    </dl>
+
+    {% if task.description %}
+      <div class="task-side__section">
+        <h3>Description{% set steps = task.checklistProgress %}{% if steps %} · {{ steps.done }}/{{ steps.total }} steps done{% endif %}</h3>
+        <div class="task-side__desc">{{ task.description|checklist }}</div>
+      </div>
+    {% endif %}
+
+    {% if task.files|length %}
+      <div class="task-side__section">
+        <h3>Files ({{ task.files|length }})</h3>
+        <ul>
+          {% for f in task.files %}
+            <li>
+              <a href="{{ path('app_admin_plan_task_file', {id: task.id, fileId: f.id}) }}" target="_blank" rel="noopener"><i class="bi {{ f.icon }}" aria-hidden="true"></i> {{ f.originalFilename }}</a>
+              <span class="task-side__meta">{{ f.formattedSize }}</span>
+              {% if board and (f.uploadedBy == app.user or is_granted('ROLE_OWNER')) %}
+                <form method="post" action="{{ path('app_admin_plan_task_file_delete', {id: task.id, fileId: f.id}) }}" class="task-side__delete" onsubmit="return confirm('Remove {{ f.originalFilename|e('js') }} from the task?');">
+                  <input type="hidden" name="_csrf_token" value="{{ csrf_token('plan_task_file_delete_' ~ f.id) }}">
+                  <input type="hidden" name="back" value="task">
+                  <button type="submit" title="Remove this file" aria-label="Remove {{ f.originalFilename }}"><i class="bi bi-trash"></i></button>
+                </form>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+
+    {% if task.costs|length %}
+      <div class="task-side__section">
+        <h3>Costs</h3>
+        <table class="task-costs">
+          {% for c in task.costs %}
+            <tr><td>{{ c.description ?: '—' }}{% if c.source or c.type %}<br><span class="muted">{{ [c.source, c.type]|filter(v => v)|join(' · ') }}</span>{% endif %}</td><td class="amt">£{{ c.amount|number_format(0, '.', ',') }}</td></tr>
+          {% endfor %}
+          {% if task.costs|length > 1 %}<tr class="total"><td>Total</td><td class="amt">£{{ task.costTotal|number_format(0, '.', ',') }}</td></tr>{% endif %}
+        </table>
+      </div>
+    {% endif %}
+
+    {% if task.dependsOn|length %}
+      <div class="task-side__section">
+        <h3>Depends on</h3>
+        <ul>{% for d in task.dependsOn %}<li class="{{ d.done ? 'is-done' : '' }}"><a href="{{ path('app_admin_plan_task', {id: d.id}) }}">{{ d.title }}</a>{% if d.dueDate %} <span class="task-side__meta">{{ d.dueDate|date('j M') }}</span>{% endif %}</li>{% endfor %}</ul>
+      </div>
+    {% endif %}
+    {% if task.dependents|length %}
+      <div class="task-side__section">
+        <h3>Unlocks</h3>
+        <ul>{% for d in task.dependents %}<li class="{{ d.done ? 'is-done' : '' }}"><a href="{{ path('app_admin_plan_task', {id: d.id}) }}">{{ d.title }}</a>{% if d.dueDate %} <span class="task-side__meta">{{ d.dueDate|date('j M') }}</span>{% endif %}</li>{% endfor %}</ul>
+      </div>
+    {% endif %}
+  </aside>
+</div>
+
+{{ include('admin/plan/_task_modal.html.twig') }}
+{% include 'admin/_assign_modal.html.twig' with {prefix: 'plan-assign'} %}
+{{ include('admin/plan/_status_menu.html.twig') }}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  initNoteMentions(document.querySelector('.task-compose') || document);
+  // Adding an update with files can take a moment.
+  (function () {
+    const form = document.querySelector('.task-compose');
+    if (!form) return;
+    form.addEventListener('submit', function () {
+      const button = form.querySelector('[type="submit"]');
+      const uploading = Array.from(form.querySelectorAll('input[type="file"]')).some(function (i) { return i.files.length; });
+      button.disabled = true;
+      button.textContent = uploading ? 'Uploading…' : 'Saving…';
+    });
+  })();
+</script>
+{% endblock %}

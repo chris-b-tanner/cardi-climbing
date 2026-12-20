@@ -32,7 +32,7 @@ Files ({{ files|length }}), sign in to download:
 {% for f in files %}- {{ f.file.originalFilename }} ({{ f.file.formattedSize }}): {{ f.url }}
 {% endfor %}{% endif %}
 
-Open the task: {{ taskUrl }}
+View this task: {{ taskUrl }}
 {% if history is not empty %}
 
 ------------------------------------------------------------

@@ -1,0 +1,11 @@
+{# Plain-text version of TaskAttachmentNoticeMailer's note; the HTML is built in the mailer for the blank template. #}
+Hi {{ name }},
+
+{{ rejected|length == 1 ? 'Your attachment' : 'These attachments' }} on your reply to "{{ task.title }}" {{ rejected|length == 1 ? "wasn't" : "weren't" }} added to the task:
+
+{% for r in rejected %}- {{ r.name }}: {{ r.reason }}
+{% endfor %}
+
+If {{ rejected|length == 1 ? "it's" : "they're" }} needed on the task, attach {{ rejected|length == 1 ? 'it' : 'them' }} in the task's discussion instead: {{ discussionUrl }}
+{% if noteAdded %}Your reply itself was added as usual.
+{% endif %}

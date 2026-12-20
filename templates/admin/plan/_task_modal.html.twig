@@ -9,6 +9,18 @@
   .plan-modal .card { box-shadow: none; }
   .plan-modal__heading { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
   .plan-modal__loading { color: var(--muted); font-size: 0.9rem; padding: 1rem 0; }
+  /* Phones: the task form and discussion fill the screen, scrolling as one, with the title and ✕ kept at the top. */
+  @media (max-width: 640px) {
+    .plan-modal .pos-modal__box {
+      width: 100vw; height: 100vh; height: 100dvh; max-height: none;
+      border-radius: 0; padding: 0 1rem calc(1rem + env(safe-area-inset-bottom));
+    }
+    .plan-modal .pos-modal__header {
+      position: sticky; top: 0; z-index: 2; background: var(--white);
+      margin: 0 -1rem 0.9rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border);
+    }
+    .plan-modal .discussion__notes { max-height: none; overflow: visible; }
+  }
 </style>
 
 {# Task create/edit opens here; the form is fetched from the same URLs the full pages use. #}
@@ -54,12 +66,14 @@
       initTaskForm(modalBody);
       initNoteMentions(modalBody);
       const first = modalBody.querySelector('.flash--error') ? modalBody.querySelector('.flash--error') : modalBody.querySelector('#title');
-      if (first && first.id === 'title') first.focus();
+      // Not on a phone: focusing would throw the keyboard up over the form.
+      const phone = window.matchMedia('(max-width: 640px)').matches;
+      if (first && first.id === 'title' && !phone) first.focus();
       // A discussion: newest note in view, cursor in the box (unless there's an error to read).
       const notes = modalBody.querySelector('.discussion__notes');
       if (notes) notes.scrollTop = notes.scrollHeight;
       const box = modalBody.querySelector('.discussion textarea');
-      if (box && !modalBody.querySelector('.discussion .flash--error')) box.focus();
+      if (box && !phone && !modalBody.querySelector('.discussion .flash--error')) box.focus();
       modalBody.scrollTop = 0;
       modal.querySelector('.pos-modal__box').scrollTop = 0;
     }

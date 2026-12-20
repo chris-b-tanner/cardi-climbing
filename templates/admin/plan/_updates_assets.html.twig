@@ -1,0 +1,25 @@
+{# Styles for the update cards (_update_card.html.twig): the plan's Updates page and a task's page. #}
+<style>
+  .update { background: var(--white); border: 1px solid var(--border); border-left: 4px solid var(--phase, var(--border)); border-radius: var(--radius); padding: 0.65rem 0.85rem; }
+  .update__head { display: flex; flex-wrap: wrap; gap: 0.35rem 0.6rem; align-items: baseline; font-size: 0.8rem; color: var(--muted); }
+  .update__who { color: var(--black); font-weight: 600; font-size: 0.85rem; }
+  .update__task { font-weight: 600; color: var(--teal-dk); text-decoration: none; overflow-wrap: anywhere; }
+  .update__task:hover { text-decoration: underline; }
+  .update__task.is-done { text-decoration: line-through; color: var(--muted); }
+  .update__phase { display: inline-flex; gap: 0.3rem; align-items: center; }
+  .update__dot { width: 0.55rem; height: 0.55rem; border-radius: 2px; background: var(--phase, var(--border)); }
+  .update__time { margin-left: auto; white-space: nowrap; }
+  .update__new { display: none; font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; background: var(--teal); color: #fff; border-radius: 4px; padding: 0.05rem 0.4rem; }
+  .update.is-new .update__new { display: inline-block; }
+  .update__text { margin: 0.4rem 0 0; font-size: 0.9rem; line-height: 1.55; overflow-wrap: anywhere; max-height: 12rem; overflow-y: auto; }
+  .update__text a { color: var(--teal-dk); }
+  .update__foot { display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; align-items: center; margin-top: 0.45rem; font-size: 0.8rem; color: var(--muted); }
+  .update__foot a { color: var(--teal-dk); text-decoration: none; }
+  .update__foot a:hover { text-decoration: underline; }
+  .update__emailed { color: var(--teal-dk); }
+  .update__reply { margin-left: auto; }
+  .update__desc { font-size: 0.8rem; }
+  .update__delete { display: inline; margin: 0; }
+  .update__delete button { border: 0; background: none; padding: 0; color: var(--muted); cursor: pointer; font-size: 0.8rem; }
+  .update__delete button:hover { color: var(--red); }
+</style>

@@ -2,13 +2,18 @@
 
 namespace App\Controller\Api;
 
+use App\Entity\Task;
+use App\Entity\TaskFile;
+use App\Entity\User;
 use App\Repository\NoteRepository;
 use App\Repository\TaskRepository;
 use App\Repository\UserRepository;
 use App\Service\Mailer\EmailOpenTracking;
 use App\Service\Mailer\ContactReplyMailer;
 use App\Service\Mailer\ContactWatchMailer;
+use App\Service\Mailer\TaskAttachmentNoticeMailer;
 use App\Service\TaskDiscussion;
+use App\Service\TaskFileUploader;
 use App\Service\UserService;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -37,6 +42,12 @@ class WebhookController extends AbstractController
         'Forwarded message',
     ];
 
+    /**
+     * An image attached to a task reply is never added (signatures, logos and social icons come as
+     * images). One this big was probably meant, though, so the sender is told it wasn't added.
+     */
+    private const INTENDED_IMAGE_BYTES = 100 * 1024;
+
     public function __construct(
         private readonly string $webhookSecret,
     ) {}
@@ -51,6 +62,8 @@ class WebhookController extends AbstractController
         ContactWatchMailer $contactWatchMailer,
         TaskDiscussion $taskDiscussion,
         TaskRepository $taskRepository,
+        TaskFileUploader $taskFileUploader,
+        TaskAttachmentNoticeMailer $attachmentNoticeMailer,
         LoggerInterface $logger,
     ): JsonResponse {
         if (!hash_equals($this->webhookSecret, $secret)) {
@@ -69,7 +82,7 @@ class WebhookController extends AbstractController
         // written in HTML, so both bodies are searched.
         $taskRef = $taskDiscussion->parseRef($textBody . "\n" . strip_tags((string) ($payload['HtmlBody'] ?? '')));
         if ($taskRef !== null) {
-            $result = $this->taskReply($payload, $textBody, $taskRef, $taskDiscussion, $taskRepository, $userService, $userRepository);
+            $result = $this->taskReply($payload, $textBody, $taskRef, $taskDiscussion, $taskRepository, $userService, $userRepository, $taskFileUploader, $attachmentNoticeMailer, $logger);
             $data = json_decode($result->getContent(), true);
             if (($data['status'] ?? '') === 'ignored') {
                 $logger->warning('Task reply not added: {reason}', ['reason' => $data['reason'] ?? '?', 'ref' => $taskRef, 'from' => $payload['FromFull']['Email'] ?? $payload['From'] ?? null, 'subject' => $payload['Subject'] ?? null]);
@@ -192,9 +205,14 @@ class WebhookController extends AbstractController
      * team member the ref says it was sent to. Anything else, an autoresponder's included, gets a
      * 200 so Postmark doesn't retry it, and is dropped (and logged by inbound()).
      *
+     * Its attachments go on the task with the note (replyAttachments()), images aside. If any were
+     * turned away (a sizeable image, a file of the wrong type or too large), the sender gets a short
+     * email saying which (TaskAttachmentNoticeMailer). A reply of only attachments gets a note saying
+     * what was attached.
+     *
      * @param array{task: int, user: ?int} $ref
      */
-    private function taskReply(array $payload, string $textBody, array $ref, TaskDiscussion $taskDiscussion, TaskRepository $taskRepository, UserService $userService, UserRepository $userRepository): JsonResponse
+    private function taskReply(array $payload, string $textBody, array $ref, TaskDiscussion $taskDiscussion, TaskRepository $taskRepository, UserService $userService, UserRepository $userRepository, TaskFileUploader $uploader, TaskAttachmentNoticeMailer $noticeMailer, LoggerInterface $logger): JsonResponse
     {
         $task = $taskRepository->find($ref['task']);
         if ($task === null || $task->getBoard() === null) {
@@ -222,13 +240,86 @@ class WebhookController extends AbstractController
         $stripped = trim((string) ($payload['StrippedTextReply'] ?? ''));
         $body     = $original === null && $stripped !== '' ? $stripped : $this->stripForwardHeader($textBody);
         $reply    = $taskDiscussion->replyText($body);
+        [$files, $rejected] = $this->replyAttachments($payload, $task, $user, $uploader);
+
+        $tell = function (bool $noteAdded) use ($noticeMailer, $logger, $user, $task, $rejected, $payload): void {
+            if (!$rejected) {
+                return;
+            }
+            try {
+                $noticeMailer->send($user, $task, $rejected, $noteAdded, trim($payload['Subject'] ?? '') ?: null, $this->headerValue($payload, 'Message-ID'));
+            } catch (\Throwable $e) {
+                $logger->error('Task attachment notice to {email} failed: {message}', ['email' => $user->getEmail(), 'message' => $e->getMessage(), 'task' => $task->getId()]);
+            }
+        };
+
+        if ($reply === '' && !$files) {
+            $tell(false);
+            return new JsonResponse(['status' => 'ignored', 'reason' => 'empty reply', 'rejected' => count($rejected)]);
+        }
         if ($reply === '') {
-            return new JsonResponse(['status' => 'ignored', 'reason' => 'empty reply']);
+            $reply = 'Attached ' . implode(', ', array_map(static fn (TaskFile $f) => $f->getOriginalFilename(), $files)) . '.';
         }
 
-        $result = $taskDiscussion->add($task, $user, $reply, null, true, trim($payload['Subject'] ?? '') ?: null);
+        $result = $taskDiscussion->add($task, $user, $reply, null, true, trim($payload['Subject'] ?? '') ?: null, $files);
+        $tell(true);
 
-        return new JsonResponse(['status' => 'noted', 'task' => $task->getId(), 'note' => $result['note']->getId(), 'emailed' => count($result['emailed'])]);
+        return new JsonResponse(['status' => 'noted', 'task' => $task->getId(), 'note' => $result['note']->getId(), 'emailed' => count($result['emailed']), 'files' => count($files), 'rejected' => count($rejected)]);
+    }
+
+    /**
+     * Stores a task reply's attachments (Postmark's Attachments: Name, base64 Content, ContentType,
+     * ContentLength) for the task. Images are left off: small ones (signatures, logos) quietly, larger
+     * ones as turned away so the sender hears. The type is read from the content, not the sender's
+     * label. Files of a type tasks don't take, or too large, are turned away too.
+     *
+     * @return array{0: TaskFile[], 1: list<array{name: string, reason: string}>}
+     */
+    private function replyAttachments(array $payload, Task $task, User $user, TaskFileUploader $uploader): array
+    {
+        $files = $rejected = [];
+        foreach ($payload['Attachments'] ?? [] as $attachment) {
+            $name    = $uploader->cleanName((string) ($attachment['Name'] ?? ''));
+            $content = base64_decode((string) ($attachment['Content'] ?? ''), true);
+            if ($content === false || $content === '') {
+                continue;
+            }
+            $mime = TaskFileUploader::detectMime($content);
+            if (str_starts_with($mime, 'image/') || str_starts_with(strtolower((string) ($attachment['ContentType'] ?? '')), 'image/')) {
+                if (strlen($content) >= self::INTENDED_IMAGE_BYTES) {
+                    $rejected[] = ['name' => $name, 'reason' => 'images sent by email aren\'t added to tasks (that keeps email signatures off them)'];
+                }
+                continue;
+            }
+            if (strlen($content) > TaskFileUploader::MAX_UPLOAD_BYTES) {
+                $rejected[] = ['name' => $name, 'reason' => 'it\'s over 15MB, the most a task file can be'];
+                continue;
+            }
+            if (!TaskFileUploader::isAllowedType($mime)) {
+                $rejected[] = ['name' => $name, 'reason' => 'tasks only take PDFs, Office and OpenDocument files, text, CSV and zip files'];
+                continue;
+            }
+            $result = $uploader->uploadContent($task, $name, $content, $user);
+            if ($result instanceof TaskFile) {
+                $files[] = $result;
+            } else {
+                $rejected[] = ['name' => $name, 'reason' => 'it couldn\'t be saved just then'];
+            }
+        }
+
+        return [$files, $rejected];
+    }
+
+    /** The first value of an email header in Postmark's payload, or null. */
+    private function headerValue(array $payload, string $name): ?string
+    {
+        foreach ($payload['Headers'] ?? [] as $header) {
+            if (strcasecmp((string) ($header['Name'] ?? ''), $name) === 0) {
+                return (string) ($header['Value'] ?? '');
+            }
+        }
+
+        return null;
     }
 
     /** An out-of-office or other automatic answer, going by its headers and subject. */

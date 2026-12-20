@@ -40,8 +40,7 @@ class TaskNoteMailer
      */
     public function send(Task $task, Note $note, User $author, User $recipient, array $history, array $involved, string $subject, string $ref, array $files = [], array $noteFiles = [], ?string $intro = null): void
     {
-        $board = $task->getBoard();
-        $taskUrl = $this->urlGenerator->generate('app_admin_plan_board', ['id' => $board->getId()], UrlGeneratorInterface::ABSOLUTE_URL) . '#task-' . $task->getId();
+        $taskUrl = $this->urlGenerator->generate('app_admin_plan_task', ['id' => $task->getId()], UrlGeneratorInterface::ABSOLUTE_URL);
         $domain = substr($this->mailerFrom, strrpos($this->mailerFrom, '@') + 1);
         $authorName = trim($author->getFirstName() ?? '') ?: $author->getDisplayName();
 

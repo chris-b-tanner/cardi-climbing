@@ -166,7 +166,7 @@ class NoteableResolver
 
         return [
             'label' => $task->getTitle() . ' — ' . $task->getBoard()->getName(),
-            'url'   => $this->url('app_admin_plan_board', ['id' => $task->getBoard()->getId()], $absolute) . '#task-' . $id,
+            'url'   => $this->url('app_admin_plan_task', ['id' => $id], $absolute),
         ];
     }
 
