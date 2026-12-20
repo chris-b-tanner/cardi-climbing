@@ -27,10 +27,14 @@
   dependsOn: (copyFrom ?? null) ? copyFrom.dependsOn|map(t => t.id) : task.dependsOn|map(t => t.id),
 } %}
 
-{# The discussion's size, with a way into it: the modal moves this up beside its title. #}
-{% if not isNew and noteCount %}
-  <a href="{{ path('app_admin_plan_task_discussion', {id: task.id}) }}" class="task-comments" data-task-modal="Discussion" data-modal-extra
-     title="Open the discussion"><i class="bi bi-chat-left-text" aria-hidden="true"></i> {{ noteCount }} {{ noteCount == 1 ? 'comment' : 'comments' }}</a>
+{# Beside the modal's title (data-modal-extra): "Copy", then the discussion's size, with a way into it. #}
+{% if not isNew and task.board %}
+  <a href="{{ path('app_admin_plan_task_new', {id: task.board.id, copy: task.id}) }}" class="btn btn--ghost btn--sm" data-task-modal="Copy task" data-modal-extra
+     title="A new task with the same milestone, stream, tag, dates, dependencies and people"><i class="bi bi-copy" aria-hidden="true"></i> Copy</a>
+{% endif %}
+{% if not isNew %}
+  <a href="{{ path('app_admin_plan_task_discussion', {id: task.id}) }}" class="btn btn--ghost btn--sm task-comments" data-task-modal="Discussion" data-modal-extra
+     title="Open the discussion"><i class="bi bi-chat-left-text" aria-hidden="true"></i> {{ noteCount ? noteCount ~ (noteCount == 1 ? ' comment' : ' comments') : 'Discussion' }}</a>
 {% endif %}
 
 {% if error %}<div class="flash flash--error">{{ error }}</div>{% endif %}

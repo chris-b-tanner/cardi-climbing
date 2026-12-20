@@ -7,7 +7,8 @@
 <style>
   .plan-modal .pos-modal__box { width: min(760px, calc(100vw - 2rem)); padding: 1.25rem 1.5rem; }
   .plan-modal .card { box-shadow: none; }
-  .plan-modal__heading { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+  .plan-modal__heading { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; min-width: 0; }
+  #task-modal-title { overflow-wrap: anywhere; }
   .plan-modal__loading { color: var(--muted); font-size: 0.9rem; padding: 1rem 0; }
   /* Phones: the task form and discussion fill the screen, scrolling as one, with the title and ✕ kept at the top. */
   @media (max-width: 640px) {
@@ -61,6 +62,9 @@
 
     function showForm(html) {
       modalBody.innerHTML = html;
+      // Content can name itself for the header (a discussion: its task's title).
+      const named = modalBody.querySelector('[data-modal-title]');
+      if (named) modalTitle.textContent = named.dataset.modalTitle;
       // Anything the content wants beside the title (e.g. the edit form's "N comments" link).
       modalExtra.replaceChildren(...modalBody.querySelectorAll('[data-modal-extra]'));
       initTaskForm(modalBody);
@@ -80,7 +84,7 @@
 
     function openModal(url, title, trigger) {
       lastTrigger = trigger;
-      modalTitle.textContent = title;
+      modalTitle.textContent = title === 'Discussion' ? '' : title;   // a discussion is headed by its task, once loaded
       modalExtra.replaceChildren();
       modalBody.innerHTML = '<p class="plan-modal__loading">Loading…</p>';
       modal.style.display = '';
@@ -132,5 +136,24 @@
         })
         .catch(function () { form.submit(); });
     });
+
+    // Arriving with #discuss-N (from a task link, the search, or after changing a status in the
+    // discussion): open that task's discussion. The address becomes #task-N, so the view can pick
+    // the task out (the board does) and a reload doesn't open it again.
+    const discuss = /^#discuss-(\d+)$/.exec(location.hash);
+    if (discuss) {
+      history.replaceState(null, '', location.pathname + location.search + '#task-' + discuss[1]);
+      const link = document.createElement('a');
+      link.href = {{ path('app_admin_plan_task_discussion', {id: 0})|json_encode|raw }}.replace('/0/', '/' + discuss[1] + '/');
+      link.dataset.taskModal = 'Discussion';
+      link.hidden = true;
+      document.body.appendChild(link);
+      link.click();
+    }
   })();
 </script>
+{# The status menu and the assign picker, for the discussion (and the views' own pills and Reassign
+   buttons). The picker comes after the task modal so it opens on top of it. #}
+{{ include('admin/plan/_status_menu.html.twig') }}
+{{ include('admin/plan/_checklist_toggle.html.twig') }}
+{% include 'admin/_assign_modal.html.twig' with {prefix: 'plan-assign'} %}

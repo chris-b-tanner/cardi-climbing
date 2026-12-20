@@ -29,16 +29,15 @@
           <thead><tr><th>Task</th><th>Plan</th><th>Phase</th><th>Assigned to</th><th>Deadline</th><th>Status</th></tr></thead>
           <tbody>
             {% for task in results %}
-              {% set url = task.board
-                ? path('app_admin_plan_board', {id: task.board.id}|merge(task.done ? {hideDone: 0} : {})) ~ '#task-' ~ task.id
-                : path('app_admin_plan_task_edit', {id: task.id}) %}
+              {# Its board, with the task picked out and its discussion open (AdminPlanController::taskShow). #}
+              {% set url = path('app_admin_plan_task', {id: task.id}) %}
               <tr>
                 <td><a href="{{ url }}" class="admin-table__link">{{ task.title }}</a></td>
                 <td class="admin-table__muted">{{ task.board ? task.board.name : '—' }}</td>
                 <td class="admin-table__muted">{{ task.milestone ? task.milestone.title : '—' }}</td>
                 <td class="admin-table__muted">{{ task.assignee ? task.assignee.displayName : '—' }}</td>
                 <td class="admin-table__muted">{{ task.dueDate ? task.dueDate|date('j M Y') : '—' }}</td>
-                <td><span class="status-pill{{ {done: ' status-pill--published', in_progress: ' status-pill--waiting'}[task.status] ?? '' }}">{{ task.statusLabel }}</span></td>
+                <td><span class="status-pill{{ {done: ' status-pill--published', in_progress: ' status-pill--waiting', blocked: ' status-pill--cancelled'}[task.status] ?? '' }}">{{ task.statusLabel }}</span></td>
               </tr>
             {% endfor %}
           </tbody>

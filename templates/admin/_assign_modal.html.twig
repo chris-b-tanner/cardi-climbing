@@ -77,7 +77,14 @@
 
     document.addEventListener('click', (e) => {
       const trigger = e.target.closest('.' + prefix + '-trigger');
-      if (trigger) openModal(trigger.dataset.assignUrl, trigger.dataset.csrf);
+      if (!trigger) return;
+      let url = trigger.dataset.assignUrl;
+      // data-assign-return="#…": come back to this page at that anchor (for a trigger in content
+      // fetched from elsewhere, e.g. a plan task's discussion in its modal, which reopens at #discuss-N).
+      if (trigger.dataset.assignReturn) {
+        url += (url.includes('?') ? '&' : '?') + 'returnTo=' + encodeURIComponent(location.pathname + location.search + trigger.dataset.assignReturn);
+      }
+      openModal(url, trigger.dataset.csrf);
     });
 
     closeBtn.addEventListener('click', closeModal);

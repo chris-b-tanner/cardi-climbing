@@ -9,20 +9,62 @@
   with, and every task email links to them all. Links open via admin (TaskFileUploader).
 #}
 {% macro file_link(f) %}<a href="{{ path('app_admin_plan_task_file', {id: f.task.id, fileId: f.id}) }}" target="_blank" rel="noopener" class="discussion__file-link"><i class="bi {{ f.icon }}" aria-hidden="true"></i> {{ f.originalFilename }}</a>{% endmacro %}
+{% import 'admin/plan/_status_menu.html.twig' as status_menu %}
 {% set others = involved|filter(u => u != app.user) %}
-<div class="discussion" data-discussion{{ changed ? ' data-changed' : '' }} data-task-id="{{ task.id }}">
-  <p class="discussion__task">
-    <strong>{{ task.title }}</strong>
-    <span>{{ task.milestone ? task.milestone.title : 'Unscheduled' }}{{ task.dueDate ? ' · due ' ~ task.dueDate|date('j M') : '' }}</span>
-    <a href="{{ path('app_admin_plan_task', {id: task.id}) }}" class="discussion__page-link" title="The task's own page: its updates, newest first, beside all its details">Open task page <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>
+{# The task's title heads the modal (data-modal-title), or the page. #}
+<div class="discussion" data-discussion{{ changed ? ' data-changed' : '' }} data-task-id="{{ task.id }}" data-modal-title="{{ task.title }}">
+  {# Task info: the essentials, its costs and dependencies, and the pencil to switch to the edit form. #}
+  {# The phase (milestone) it's in, tinted in the phase's colour, and its stream. #}
+  {% set m = task.milestone %}
+  <p class="discussion__phase"{% if m and m.color %} style="--phase: {{ m.color }};"{% endif %}>
+    <span class="discussion__phase-dot" aria-hidden="true"></span>
+    <strong>{{ m ? m.title : 'Unscheduled' }}</strong>{% if task.stream %}<span>{{ task.stream.name }}</span>{% endif %}
   </p>
-  {% if task.description %}
-    <div class="discussion__desc">{{ task.description|checklist }}</div>
-  {% endif %}
-  <p class="discussion__people"><i class="bi bi-people" aria-hidden="true"></i>
-    {% if involved is empty %}Nobody's involved yet. Assign the task, link people to it, or @mention someone.
-    {% else %}{{ involved|map(u => u.displayName ?: u.email)|join(', ') }}{% endif %}
-  </p>
+  <section class="discussion__info" aria-label="Task info">
+    <div class="discussion__info-head">
+      <dl class="discussion__facts">
+        <div class="discussion__status"><dt class="sr-only">Status</dt><dd>{{ status_menu.button(task) }}{% if task.blocked %} <i class="bi bi-lock-fill" title="Waiting on another task"></i>{% endif %}</dd></div>
+        <div class="discussion__dates"><dt class="sr-only">Dates</dt><dd>
+          {%- if task.startDate and task.dueDate %}{{ task.startDate|date('j M') }} – {{ task.dueDate|date('j M Y') }}
+          {%- elseif task.dueDate %}Due {{ task.dueDate|date('D j M Y') }}
+          {%- elseif task.startDate %}From {{ task.startDate|date('j M Y') }}
+          {%- else %}No deadline{% endif -%}
+        </dd></div>
+        <div class="discussion__assignee"><dt>Assigned to</dt><dd>
+          <button type="button" class="discussion__assign plan-assign-trigger{{ task.assignee ? '' : ' is-empty' }}"
+                  data-assign-url="{{ path('app_admin_plan_task_assign', {id: task.id}) }}" data-assign-return="#discuss-{{ task.id }}"
+                  data-csrf="{{ csrf_token('plan_task_assign_' ~ task.id) }}" title="Change who it's assigned to">
+            {{ task.assignee ? (task.assignee.displayName ?: task.assignee.email) : 'Nobody yet' }} <i class="bi bi-pencil" aria-hidden="true"></i>
+          </button>
+        </dd></div>
+      </dl>
+      <a href="{{ path('app_admin_plan_task_edit', {id: task.id}) }}" class="btn btn--ghost btn--sm discussion__edit" data-task-modal="Edit task" title="Edit task" aria-label="Edit task"><i class="bi bi-pencil"></i></a>
+    </div>
+    <p class="discussion__people"><i class="bi bi-people" aria-hidden="true"></i>
+      {% if involved is empty %}Nobody's involved yet. Assign the task, link people to it, or @mention someone.
+      {% else %}{{ involved|map(u => u.displayName ?: u.email)|join(', ') }}{% endif %}
+    </p>
+    {% if task.description %}
+      {% set steps = task.checklistProgress %}
+      <div class="discussion__desc"{% if steps %} data-checklist-url="{{ path('app_admin_plan_task_checklist', {id: task.id}) }}" data-checklist-token="{{ csrf_token('plan_task_checklist_' ~ task.id) }}"{% endif %}>{{ task.description|checklist(steps is not null) }}</div>
+    {% endif %}
+    {% if task.costs|length %}
+      <table class="discussion__costs" aria-label="Costs">
+        {% for c in task.costs %}
+          <tr><td>{{ c.description ?: '—' }}</td><td class="discussion__costs-code">{{ c.source }}</td><td class="discussion__costs-code">{{ c.type }}</td><td class="discussion__costs-amt">£{{ c.amount|number_format(0, '.', ',') }}</td></tr>
+        {% endfor %}
+        {% if task.costs|length > 1 %}<tr class="discussion__costs-total"><td colspan="3">Total</td><td class="discussion__costs-amt">£{{ task.costTotal|number_format(0, '.', ',') }}</td></tr>{% endif %}
+      </table>
+    {% endif %}
+    {# Another task's discussion opens in its place. #}
+    {% for label, deps in {'Depends on': task.dependsOn, 'Unlocks': task.dependents} %}
+      {% if deps|length %}
+        <p class="discussion__deps"><strong>{{ label }}</strong>
+          {% for d in deps %}<a href="{{ path('app_admin_plan_task_discussion', {id: d.id}) }}" data-task-modal="Discussion" class="{{ d.done ? 'is-done' : '' }}">{{ d.title }}</a>{{ d.dueDate ? ' · ' ~ d.dueDate|date('j M') : '' }}{{ not loop.last ? ', ' : '' }}{% endfor %}
+        </p>
+      {% endif %}
+    {% endfor %}
+  </section>
 
   {% if files is not empty %}
     <div class="discussion__files">
@@ -90,9 +132,9 @@
     </label>
     <span class="discussion__attach-names"></span>
     <div class="discussion__actions">
-      <label class="discussion__email">
-        <input type="checkbox" name="email" value="1">
-        Email it to everyone involved{% if others is not empty %} <span>({{ others|map(u => u.shortName)|join(', ') }}, and a copy to you)</span>{% else %} <span>(just you so far)</span>{% endif %}
+      <label class="discussion__email" title="Email it to everyone involved: {{ others is not empty ? others|map(u => u.shortName)|join(', ') ~ ', and a copy to you' : 'just you so far' }}">
+        <input type="checkbox" name="email" value="1" checked>
+        Email
       </label>
       <button type="submit" class="btn btn--teal btn--sm">Add note</button>
     </div>

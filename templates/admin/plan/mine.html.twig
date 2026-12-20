@@ -22,12 +22,13 @@
       </button>
     </form>
     <div class="my-task__main">
-      <a href="{{ path('app_admin_plan_task_edit', {id: task.id}) }}" class="my-task__title" data-task-modal="Edit task">{{ task.title }}</a>
+      <a href="{{ path('app_admin_plan_task_discussion', {id: task.id}) }}" class="my-task__title" data-task-modal="Discussion" title="Discussion: notes and files">{{ task.title }}</a>
       <div class="my-task__meta">
         {% if task.tag %}<span class="my-task__tag" style="background:{{ task.tag.effectiveColor }};color:{{ task.tag.textColor }};">{{ task.tag.name }}</span>{% endif %}
         {% if showPlan and task.board %}<span>{{ task.board.name }}{{ task.milestone ? ' · ' ~ task.milestone.title : '' }}</span>{% endif %}
         {% if task.stream %}<span>{{ task.stream.name }}</span>{% endif %}
         {% if task.board %}<a href="{{ path('app_admin_plan_board', {id: task.board.id}) }}#task-{{ task.id }}" title="Show on the board"><i class="bi bi-kanban"></i></a>{% endif %}
+        <a href="{{ path('app_admin_plan_task_edit', {id: task.id}) }}" data-task-modal="Edit task" title="Edit task" aria-label="Edit task: {{ task.title }}"><i class="bi bi-pencil"></i></a>
         {{ status_menu.button(task) }}
         {% if task.assignee is null or task.assignee.id != person.id %}
           <span class="my-task__involved" title="Linked to this task{{ task.assignee ? ', assigned to ' ~ (task.assignee.displayName ?: task.assignee.email) : '' }}">Involved</span>
@@ -178,8 +179,6 @@
 {% endif %}
 
 {{ include('admin/plan/_task_modal.html.twig') }}
-{% include 'admin/_assign_modal.html.twig' with {prefix: 'plan-assign'} %}
-{{ include('admin/plan/_status_menu.html.twig') }}
 {% endblock %}
 
 {% block scripts %}

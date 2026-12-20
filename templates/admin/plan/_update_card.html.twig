@@ -1,22 +1,18 @@
 {#
-  One update (a task's discussion note) as a card, for the plan's Updates page (showTask: which
-  task it's on, linked to the task's page, and Reply) and a task's own page (just the note, with
-  delete for your own note if it wasn't emailed). Styles in _updates_assets.html.twig.
+  One update (a task's discussion note) as a card, for the plan's Updates page: who, which task
+  (linked to its board with the discussion open), the note, its files, and Reply (the discussion
+  in the modal here). Styles in _updates_assets.html.twig.
 #}
-{% macro card(n, task, files, noteCount, showTask, returnTo) %}
+{% macro card(n, task, files, noteCount) %}
   {% set m = task.milestone %}
   <li class="update" data-note-id="{{ n.id }}"{% if m and m.color %} style="--phase: {{ m.color }};"{% endif %}>
     <div class="update__head">
       <span class="update__new">New</span>
       <span class="update__who">{{ n.addedBy ? (n.addedBy.displayName ?: n.addedBy.email) : 'System' }}</span>
-      {% if showTask %}
-        <span>on</span>
-        <a class="update__task{{ task.done ? ' is-done' : '' }}" href="{{ path('app_admin_plan_task', {id: task.id}) }}" title="Open the task">{{ task.title }}</a>
-        <span class="update__phase"><span class="update__dot" aria-hidden="true"></span>{{ m ? m.title : 'Unscheduled' }}{{ task.stream ? ' · ' ~ task.stream.name : '' }}</span>
-        <span class="update__time" title="{{ n.createdAt|date('j M Y, H:i') }}">{{ n.createdAt|date('H:i') }}</span>
-      {% else %}
-        <span class="update__time" title="{{ n.createdAt|date('l j F Y, H:i') }}">{{ n.createdAt|date(n.createdAt|date('Y') == 'now'|date('Y') ? 'D j M, H:i' : 'j M Y, H:i') }}</span>
-      {% endif %}
+      <span>on</span>
+      <a class="update__task{{ task.done ? ' is-done' : '' }}" href="{{ path('app_admin_plan_task', {id: task.id}) }}" title="Open the task's discussion on its board">{{ task.title }}</a>
+      <span class="update__phase"><span class="update__dot" aria-hidden="true"></span>{{ m ? m.title : 'Unscheduled' }}{{ task.stream ? ' · ' ~ task.stream.name : '' }}</span>
+      <span class="update__time" title="{{ n.createdAt|date('j M Y, H:i') }}">{{ n.createdAt|date('H:i') }}</span>
     </div>
     <div class="update__text">{{ n.content|linkify|nl2br }}</div>
     <div class="update__foot">
@@ -24,15 +20,7 @@
         <a href="{{ path('app_admin_plan_task_file', {id: task.id, fileId: f.id}) }}" target="_blank" rel="noopener"><i class="bi {{ f.icon }}" aria-hidden="true"></i> {{ f.originalFilename }}</a>
       {% endfor %}
       {% if n.emailSubject %}<span class="update__emailed" title="Emailed to everyone involved"><i class="bi bi-envelope"></i> Emailed</span>{% endif %}
-      {% if showTask %}
-        <a href="{{ path('app_admin_plan_task_discussion', {id: task.id}) }}" class="update__reply" data-task-modal="Discussion"><i class="bi bi-reply"></i> Reply{% if noteCount > 1 %} · {{ noteCount }} notes{% endif %}</a>
-      {% elseif (n.addedBy == app.user or is_granted('ROLE_OWNER')) and not n.emailSubject %}
-        <form method="post" action="{{ path('app_admin_note_delete', {id: n.id}) }}" class="update__delete update__reply" onsubmit="return confirm('Delete this update?');">
-          <input type="hidden" name="_csrf_token" value="{{ csrf_token('note_delete_' ~ n.id) }}">
-          <input type="hidden" name="returnTo" value="{{ returnTo }}">
-          <button type="submit" title="Delete this update" aria-label="Delete this update"><i class="bi bi-trash"></i></button>
-        </form>
-      {% endif %}
+      <a href="{{ path('app_admin_plan_task_discussion', {id: task.id}) }}" class="update__reply" data-task-modal="Discussion"><i class="bi bi-reply"></i> Reply{% if noteCount > 1 %} · {{ noteCount }} notes{% endif %}</a>
     </div>
   </li>
 {% endmacro %}

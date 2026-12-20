@@ -739,24 +739,19 @@ class AdminPlanController extends AbstractController
     }
 
     /**
-     * A task's own page, the one task emails link to: its updates (discussion notes) newest first
-     * on the left, with a box to add one, and everything about the task on the right. Status,
-     * assignee and the edit form work as they do on the board, and come back here.
+     * A task's link, the one task emails and the Updates page use: its board, with the task picked
+     * out and its discussion open (board.html.twig reads #discuss-N), so there's one place to talk
+     * about a task. Done tasks show on the board for it; a task with no board gets the discussion page.
      */
     #[Route('/tasks/{id}', name: 'app_admin_plan_task', requirements: ['id' => '\d+'], methods: ['GET'])]
-    public function taskShow(Task $task, TaskDiscussion $discussion, TaskFileRepository $taskFileRepository): Response
+    public function taskShow(Task $task): Response
     {
-        $notes = array_reverse($this->noteRepository->findForTask($task->getId()));
+        $board = $task->getBoard();
+        if (!$board) {
+            return $this->redirectToRoute('app_admin_plan_task_discussion', ['id' => $task->getId()]);
+        }
 
-        return $this->render('admin/plan/task.html.twig', [
-            'task'        => $task,
-            'board'       => $task->getBoard(),
-            'notes'       => $notes,
-            'filesByNote' => $taskFileRepository->findForNotes(array_map(static fn (Note $n) => $n->getId(), $notes)),
-            'involved'    => $discussion->involved($task),
-            'maxBytes'    => TaskFileUploader::MAX_UPLOAD_BYTES,
-            'today'       => new \DateTimeImmutable('today'),
-        ]);
+        return $this->redirect($this->generateUrl('app_admin_plan_board', ['id' => $board->getId()] + ($task->isDone() ? ['hideDone' => 0] : [])) . '#discuss-' . $task->getId());
     }
 
     /**
@@ -831,16 +826,14 @@ class AdminPlanController extends AbstractController
                 }
             }
 
-            // From the task page (back=task): straight back there, with how it went.
-            $toTask = $request->request->get('back') === 'task';
-            if (!$request->isXmlHttpRequest() && ($changed || !$errors || $toTask)) {
+            if (!$request->isXmlHttpRequest() && ($changed || !$errors)) {
                 if ($message) {
                     $this->addFlash('success', $message);
                 }
                 foreach ($errors as $error) {
                     $this->addFlash('error', $error);
                 }
-                return $this->redirectToRoute($toTask ? 'app_admin_plan_task' : 'app_admin_plan_task_discussion', ['id' => $task->getId()]);
+                return $this->redirectToRoute('app_admin_plan_task_discussion', ['id' => $task->getId()]);
             }
         }
 
@@ -888,7 +881,7 @@ class AdminPlanController extends AbstractController
             foreach ($errors as $error) {
                 $this->addFlash('error', $error);
             }
-            return $this->redirectToRoute($request->request->get('back') === 'task' ? 'app_admin_plan_task' : 'app_admin_plan_task_discussion', ['id' => $task->getId()]);
+            return $this->redirectToRoute('app_admin_plan_task_discussion', ['id' => $task->getId()]);
         }
 
         return $this->renderDiscussion($request, $task, $discussion, $errors, $message, $message !== null);

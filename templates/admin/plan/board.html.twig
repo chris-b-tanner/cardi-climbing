@@ -1,5 +1,4 @@
 {% extends 'admin/base.html.twig' %}
-{% import 'admin/plan/_status_menu.html.twig' as status_menu %}
 {% block title %}{{ board.name }} — Plan{% endblock %}
 
 {#
@@ -12,7 +11,7 @@
   {% set blocked = task.blocked %}
   {% set overdue = task.isOverdue(today) %}
   {% set lateDeps = task.lateDependencies %}
-  <details class="plan-card{{ task.done ? ' is-done' : '' }}{{ blocked ? ' is-blocked' : '' }}{{ overdue ? ' is-overdue' : '' }}{{ lateDeps ? ' is-conflict' : '' }}" id="task-{{ task.id }}"
+  <details class="plan-card{{ task.done ? ' is-done' : '' }}{{ blocked ? ' is-blocked' : '' }}{{ task.markedBlocked ? ' is-stuck' : '' }}{{ overdue ? ' is-overdue' : '' }}{{ lateDeps ? ' is-conflict' : '' }}" id="task-{{ task.id }}"
            draggable="true" data-move-url="{{ path('app_admin_plan_task_move', {id: task.id}) }}">
     <summary>
       {% set steps = task.checklistProgress %}
@@ -24,6 +23,7 @@
         {% if lateDeps %}<span class="plan-flag plan-flag--conflict" title="Depends on {{ lateDeps|map(d => '"' ~ d.title ~ '" (due ' ~ d.dueDate|date('j M') ~ ')')|join(', ') }}, after this task's deadline"><i class="bi bi-exclamation-triangle-fill"></i></span>{% endif %}
         {% if task.done %}<span class="plan-flag plan-flag--done" title="Done"><i class="bi bi-check-circle-fill"></i></span>{% endif %}
         {% if blocked %}<span class="plan-flag plan-flag--blocked" title="Waiting on another task"><i class="bi bi-lock-fill"></i></span>{% endif %}
+        {% if task.markedBlocked %}<span class="plan-flag plan-flag--stuck" title="Blocked"><i class="bi bi-slash-circle-fill"></i></span>{% endif %}
         {% if task.status == 'in_progress' %}<span class="plan-flag plan-flag--progress" title="In progress"><i class="bi bi-play-circle-fill"></i></span>{% endif %}
         {% if task.dueDate %}
           <span class="plan-card__due{{ overdue ? ' is-overdue' : '' }}{{ task.pastMilestone ? ' is-late' : '' }}"
@@ -46,24 +46,9 @@
         <div class="plan-card__desc"{% if steps %} data-checklist-url="{{ path('app_admin_plan_task_checklist', {id: task.id}) }}" data-checklist-token="{{ csrf_token('plan_task_checklist_' ~ task.id) }}"{% endif %}>{{ task.description|checklist(steps is not null) }}</div>
       {% endif %}
       <dl>
-        <dt>Status</dt>
-        <dd>
-          {{ status_menu.button(task) }}
-        </dd>
         {% if task.startDate %}<dt>Start</dt><dd>{{ task.startDate|date('D j M Y') }}</dd>{% endif %}
         {% if task.dueDate %}<dt>Deadline</dt><dd>{{ task.dueDate|date('D j M Y') }}{% if task.pastMilestone %} <span class="plan-note">after this phase ends</span>{% endif %}</dd>{% endif %}
-        <dt>Assigned to</dt>
-        <dd>
-          <button type="button" class="plan-assign plan-assign-trigger{{ task.assignee ? '' : ' is-empty' }}"
-                  data-assign-url="{{ path('app_admin_plan_task_assign', {id: task.id, returnTo: app.request.requestUri ~ '#task-' ~ task.id}) }}"
-                  data-csrf="{{ csrf_token('plan_task_assign_' ~ task.id) }}" title="Change who it's assigned to">
-            {{ task.assignee ? task.assignee.shortName : 'Nobody yet' }} <i class="bi bi-pencil" aria-hidden="true"></i>
-          </button>
-        </dd>
-        {% if task.contacts|length %}
-          <dt>Involves</dt>
-          <dd>{% for c in task.contacts %}<span title="{{ c.displayName ?: c.email }}">{{ c.shortName }}</span>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
-        {% endif %}
+        <dt>Assigned to</dt><dd>{{ task.assignee ? task.assignee.shortName : 'Nobody yet' }}</dd>
       </dl>
       {% if task.costs|length %}
         <div class="plan-card__links">
@@ -95,9 +80,7 @@
         </div>
       {% endif %}
       <div class="plan-card__actions">
-        <a href="{{ path('app_admin_plan_task_new', {id: task.board.id, copy: task.id}) }}" class="btn btn--ghost btn--sm" data-task-modal="Copy task" title="Copy: new task with the same milestone, stream, tag, dates, dependencies and people" aria-label="Copy task"><i class="bi bi-copy"></i></a>
-        <a href="{{ path('app_admin_plan_task', {id: task.id}) }}" class="btn btn--ghost btn--sm" title="Task page: updates beside all its details" aria-label="Open the task page"><i class="bi bi-box-arrow-up-right"></i></a>
-        <a href="{{ path('app_admin_plan_task_discussion', {id: task.id}) }}" class="btn btn--ghost btn--sm" data-task-modal="Discussion" title="Discussion: notes and files, emailed to everyone involved if you like" aria-label="Discussion{{ noteCount ? ', ' ~ noteCount ~ (noteCount == 1 ? ' note' : ' notes') : '' }}"><i class="bi bi-chat-left-text"></i>{% if noteCount %} {{ noteCount }}{% endif %}</a>
+        <a href="{{ path('app_admin_plan_task_discussion', {id: task.id}) }}" class="btn btn--ghost btn--sm" data-task-modal="Discussion" title="Discussion: notes and files, emailed to everyone involved if you like" aria-label="Discussion{{ noteCount ? ', ' ~ noteCount ~ (noteCount == 1 ? ' note' : ' notes') : '' }}"><i class="bi bi-chat-left-text"></i> View{% if noteCount %} · {{ noteCount }}{% endif %}</a>
         <a href="{{ path('app_admin_plan_task_edit', {id: task.id}) }}" class="btn btn--ghost btn--sm plan-card__edit" data-task-modal="Edit task"><i class="bi bi-pencil"></i> Edit</a>
       </div>
     </div>
@@ -192,6 +175,7 @@
   .plan-card__steps { flex-shrink: 0; margin-left: auto; font-size: 0.7rem; font-weight: 600; color: #2563eb; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .plan-card.is-done .plan-card__title { text-decoration: line-through; color: var(--muted); }
   .plan-card.is-blocked { background: #fafafa; }
+  .plan-card.is-stuck { background: #fef2f2; }
   /* Fault: something this task waits on is due after it. Wins over the blocked grey. */
   .plan-card.is-conflict { background: #fee2e2; border-color: #fca5a5; }
   .plan-card.is-conflict[open] { border-color: var(--red); }
@@ -211,11 +195,6 @@
   .plan-card__desc .checklist__item { display: flex; gap: 0.4rem; align-items: baseline; padding: 0.1rem 0; }
   .plan-card__desc .checklist__item .bi { color: var(--muted); font-size: 0.85em; flex-shrink: 0; }
   .plan-card__desc .checklist__item.is-done .bi { color: var(--teal); }
-  .plan-card__desc [data-index] { cursor: pointer; border-radius: 4px; }
-  .plan-card__desc [data-index]:hover { background: var(--bg); }
-  .plan-card__desc [data-index].is-saving { opacity: 0.55; pointer-events: none; }
-  .checklist__toggle { background: none; border: 0; padding: 0; margin: 0; font: inherit; line-height: 1; cursor: pointer; color: inherit; }
-  .checklist__toggle:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; border-radius: 2px; }
   .plan-card__desc .checklist__item.is-done span { color: var(--muted); text-decoration: line-through; }
   .plan-card__cost { margin-left: auto; padding: 0.05rem 0.4rem; border-radius: 999px; background: #f2c230; color: #3f2d00; font-size: 0.65rem; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
   .plan-card__who + .plan-card__cost { margin-left: 0; }
@@ -228,6 +207,7 @@
   .plan-flag--done { color: var(--teal-dk); }
   .plan-flag--blocked { color: #9ca3af; }
   .plan-flag--progress { color: #2563eb; }
+  .plan-flag--stuck { color: #dc2626; }
 
   .plan-card__body { border-top: 1px solid var(--border); padding: 0.5rem 0.55rem 0.6rem; color: #374151; }
   .plan-card__body p { margin: 0 0 0.5rem; }
@@ -258,10 +238,6 @@
   .plan-col__tools a:hover, .plan-col__tools button:hover:not(:disabled) { color: var(--black); background: var(--bg); }
   .plan-col__tools button:disabled { opacity: 0.25; cursor: default; }
   .plan-col__dates { font-size: 0.72rem; font-weight: 600; color: var(--black); }
-  .plan-assign { font: inherit; background: none; border: 0; padding: 0; cursor: pointer; color: var(--black); text-align: left; }
-  .plan-assign .bi { font-size: 0.65rem; color: var(--muted); margin-left: 0.15rem; }
-  .plan-assign.is-empty { color: var(--muted); }
-  .plan-assign:hover { color: var(--teal-dk); text-decoration: underline; }
   /* Drag and drop between cells */
   .plan-card[draggable="true"] > summary { cursor: grab; }
   .plan-card.is-dragging { opacity: 0.4; }
@@ -327,8 +303,6 @@
 </div>
 
 {{ include('admin/plan/_task_modal.html.twig') }}
-{% include 'admin/_assign_modal.html.twig' with {prefix: 'plan-assign'} %}
-{{ include('admin/plan/_status_menu.html.twig') }}
 {% endblock %}
 
 {% block scripts %}
@@ -345,53 +319,6 @@
     };
     scroll.addEventListener('scroll', update, {passive: true});
     update();
-  })();
-
-  // ── Tick or untick a checklist step on an open card: saves in the background, no reload. ──
-  // The box changes straight away and the title row's "done/total" follows the saved answer; if
-  // the save fails the box goes back (and a changed description asks for a reload).
-  (function () {
-    document.addEventListener('click', function (e) {
-      const item = e.target.closest('.plan-card__desc [data-index]');
-      if (!item || e.target.closest('a')) return;   // links in a step still open
-      e.preventDefault();
-      const desc = item.closest('[data-checklist-url]');
-      if (!desc || item.classList.contains('is-saving')) return;
-
-      const toggle = item.querySelector('.checklist__toggle');
-      const icon = toggle.querySelector('.bi');
-      const show = function (done) {
-        item.classList.toggle('is-done', done);
-        toggle.setAttribute('aria-checked', done ? 'true' : 'false');
-        icon.className = 'bi ' + (done ? 'bi-check-square-fill' : 'bi-square');
-      };
-      const wasDone = item.classList.contains('is-done');
-      show(!wasDone);
-      item.classList.add('is-saving');
-
-      const body = new FormData();
-      body.append('_csrf_token', desc.dataset.checklistToken);
-      body.append('index', item.dataset.index);
-      body.append('text', item.dataset.text);
-      body.append('done', wasDone ? '0' : '1');
-      fetch(desc.dataset.checklistUrl, {method: 'POST', body: body, headers: {'X-Requested-With': 'XMLHttpRequest'}})
-        .then(function (r) { return r.json().then(function (data) { return {ok: r.ok, data: data}; }); })
-        .then(function (res) {
-          if (!res.ok) throw res.data;
-          show(res.data.checked);
-          const steps = desc.closest('.plan-card').querySelector('.plan-card__steps');
-          if (steps) {
-            steps.textContent = res.data.done + '/' + res.data.total;
-            steps.title = res.data.done + ' of ' + res.data.total + ' checklist steps done';
-          }
-        })
-        .catch(function (err) {
-          show(wasDone);
-          if (err && err.error && confirm(err.error + (err.error.includes('Reload') ? '' : ' Reload the board?'))) location.reload();
-          else if (!err || !err.error) alert('Couldn\'t save that step. Check your connection and try again.');
-        })
-        .finally(function () { item.classList.remove('is-saving'); });
-    });
   })();
 
   // ── Drag a card to another cell to change its milestone and/or stream (nothing else changes). ──

@@ -1,6 +1,6 @@
 {#
   Two-click status change: a status pill (the button() macro) opens a small menu of To do /
-  In progress / Done; picking one posts to AdminPlanController::taskStatus in the background and
+  In progress / Blocked / Done; picking one posts to AdminPlanController::taskStatus in the background and
   reloads the page at that task. Import for the macro, and include once per page for the menu.
 #}
 {% macro button(task) %}
@@ -20,6 +20,7 @@
   .plan-status .bi { font-size: 0.6rem; }
   .plan-status--todo { background: #f1f5f9; color: #334155; border-color: #e2e8f0; }
   .plan-status--in_progress { background: #dbeafe; color: #1d4ed8; border-color: #bfdbfe; }
+  .plan-status--blocked { background: #fee2e2; color: #b91c1c; border-color: #fecaca; }
   .plan-status--done { background: #ccfbf1; color: #0f766e; border-color: #99f6e4; }
   .plan-status:hover { filter: brightness(0.97); border-color: #94a3b8; }
   .plan-status-menu {
@@ -41,6 +42,7 @@
     const statuses = [
       {value: 'todo', label: 'To do', color: '#94a3b8'},
       {value: 'in_progress', label: 'In progress', color: '#2563eb'},
+      {value: 'blocked', label: 'Blocked', color: '#dc2626'},
       {value: 'done', label: 'Done', color: '#0d9488'},
     ];
     let menu = null, menuFor = null;
@@ -86,8 +88,11 @@
       fetch(button.dataset.url, {method: 'POST', body: body, headers: {'X-Requested-With': 'XMLHttpRequest'}})
         .then(function (r) { if (!r.ok) throw r; return r.json(); })
         .then(function () {
+          // From a task's discussion (the modal): back to it, reopened. Elsewhere: to the task's row or card.
+          const discussion = button.closest('#task-modal [data-task-id]');
           const item = button.closest('[id^="task-"]');
-          if (item) location.hash = item.id;
+          if (discussion) location.hash = 'discuss-' + discussion.dataset.taskId;
+          else if (item) location.hash = item.id;
           location.reload();
         })
         .catch(function () { closeMenu(true); alert('Couldn\'t change the status — please try again.'); });
@@ -113,5 +118,7 @@
       }
     }, true);
     window.addEventListener('resize', function () { closeMenu(); });
+    // The menu stays put on the page, so scrolling (the modal, say) would leave it behind.
+    document.addEventListener('scroll', function (e) { if (menu && !menu.contains(e.target)) closeMenu(); }, true);
   })();
 </script>

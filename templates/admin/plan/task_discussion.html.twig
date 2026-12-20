@@ -1,21 +1,24 @@
 {% extends 'admin/base.html.twig' %}
-{% block title %}Discussion — {{ task.title }} — {{ board.name }}{% endblock %}
+{% block title %}{{ task.title }}{{ board ? ' — ' ~ board.name : '' }}{% endblock %}
 
 {# Full-page task discussion, for direct links; the board opens the same thing in its modal. #}
 
 {% block content %}
 <div class="page-header">
   <h1>
-    <a href="{{ path('app_admin_plan_board', {id: board.id}) }}" class="page-header__crumb">{{ board.name }}</a> &raquo;
-    Discussion
+    {% if board %}<a href="{{ path('app_admin_plan_board', {id: board.id}) }}" class="page-header__crumb">{{ board.name }}</a> &raquo;{% endif %}
+    {{ task.title }}
   </h1>
-  <a href="{{ path('app_admin_plan_board', {id: board.id}) }}#task-{{ task.id }}" class="btn btn--ghost btn--sm">← Back to plan</a>
+  {% if board %}<a href="{{ path('app_admin_plan_board', {id: board.id}) }}#task-{{ task.id }}" class="btn btn--ghost btn--sm">← Back to plan</a>{% endif %}
 </div>
 
 <div class="card" style="max-width:760px;">
   {{ include('admin/plan/_task_discussion.html.twig') }}
 </div>
 {{ include('admin/plan/_task_form_assets.html.twig') }}
+{{ include('admin/plan/_status_menu.html.twig') }}
+{{ include('admin/plan/_checklist_toggle.html.twig') }}
+{% include 'admin/_assign_modal.html.twig' with {prefix: 'plan-assign'} %}
 {{ include('admin/_note_mentions_script.html.twig') }}
 {% endblock %}
 

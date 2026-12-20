@@ -34,20 +34,47 @@
   .cost-row__code { text-transform: uppercase; }
   .cost-row__amount { display: flex; align-items: center; gap: 0.25rem; }
   .cost-row__amount input { text-align: right; font-variant-numeric: tabular-nums; }
-  @media (max-width: 600px) {
-    .cost-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 6.5rem auto; }
-    .cost-row > input[type=text]:first-of-type { grid-column: 1 / -1; }
+  /* Inputs would otherwise keep their natural width and spill over their neighbours. */
+  .cost-row input, .cost-row__amount { min-width: 0; width: 100%; box-sizing: border-box; }
+  /* Phones: what it's for (and ✕) on one line, then code, type and amount side by side. */
+  @media (max-width: 640px) {
+    .cost-row { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; padding-bottom: 0.4rem; border-bottom: 1px solid var(--border); }
+    .cost-row > input[type=text]:first-of-type { grid-column: 1 / 4; grid-row: 1; }
+    .cost-row__remove { grid-column: 4; grid-row: 1; }
   }
   /* "N comments" on the edit form, beside the modal's title (or at the top of the full page). */
-  .task-comments { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0.6rem; border-radius: 999px; background: var(--teal); color: #fff; font-size: 0.8rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
-  .task-comments:hover, .task-comments:focus-visible { background: var(--teal-dk); color: #fff; }
   .task-comments { margin: 0 0 0.75rem; }
   #task-modal-extra .task-comments { margin: 0; }
   /* A task's discussion (_task_discussion.html.twig). */
-  .discussion__task { margin: 0 0 0.2rem; display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; }
-  .discussion__task span, .discussion__people { font-size: 0.8rem; color: var(--muted); }
-  .discussion__people { margin: 0 0 1rem; }
-  .discussion__desc { font-size: 0.85rem; line-height: 1.5; background: var(--bg); border-radius: var(--radius); padding: 0.6rem 0.8rem; margin: 0.5rem 0 0.6rem; max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; }
+  .discussion__phase { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; margin: 0 0 0.5rem; padding: 0.4rem 0.8rem; font-size: 0.85rem; border-left: 4px solid var(--phase, var(--border)); border-radius: var(--radius); background: color-mix(in srgb, var(--phase, var(--border)) 14%, var(--white, #fff)); overflow-wrap: anywhere; }
+  .discussion__phase-dot { width: 0.6rem; height: 0.6rem; border-radius: 2px; background: var(--phase, var(--border)); flex: none; }
+  .discussion__phase span:last-child:not(.discussion__phase-dot) { color: var(--muted); font-size: 0.8rem; }
+  .discussion__info { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.6rem 0.8rem; margin: 0 0 1rem; display: flex; flex-direction: column; gap: 0.5rem; }
+  .discussion__info-head { display: flex; gap: 0.6rem; align-items: flex-start; }
+  .discussion__facts { flex: 1; min-width: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; }
+  .discussion__facts dt { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .discussion__facts dd { margin: 0; font-size: 0.85rem; overflow-wrap: anywhere; }
+  .discussion__edit { flex: none; }
+  .discussion__status, .discussion__dates, .discussion__assignee { align-self: flex-end; }
+  .discussion__assignee { display: flex; gap: 0.3rem; align-items: baseline; }
+  .discussion__facts .discussion__assignee dt { font-size: 0.85rem; text-transform: none; letter-spacing: 0; }
+  .discussion__assignee dt::after { content: ':'; }
+  .discussion__assign { font: inherit; background: none; border: 0; padding: 0; cursor: pointer; color: var(--black); text-align: left; }
+  .discussion__assign:hover { color: var(--teal-dk); }
+  .discussion__assign.is-empty { color: var(--muted); font-style: italic; }
+  .discussion__assign .bi { font-size: 0.65rem; color: var(--muted); margin-left: 0.15rem; }   /* no label above it: sits level with the other values */
+  .discussion__people { margin: 0; font-size: 0.8rem; color: var(--muted); }
+  .discussion__desc { font-size: 0.85rem; line-height: 1.5; background: var(--bg); border-radius: var(--radius); padding: 0.6rem 0.8rem; max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; }
+  .discussion__costs { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+  .discussion__costs td { padding: 0.1rem 0; vertical-align: top; overflow-wrap: anywhere; }
+  .discussion__costs-code { padding: 0.1rem 0.4rem !important; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  .discussion__costs-amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .discussion__costs-total td { border-top: 1px solid var(--border); font-weight: 600; }
+  .discussion__deps { margin: 0; font-size: 0.8rem; color: var(--muted); }
+  .discussion__deps strong { color: var(--black); font-weight: 600; margin-right: 0.3rem; }
+  .discussion__deps a { color: var(--teal-dk); text-decoration: none; }
+  .discussion__deps a:hover { text-decoration: underline; }
+  .discussion__deps a.is-done { text-decoration: line-through; color: var(--muted); }
   .discussion__desc p, .discussion__desc .checklist { margin: 0 0 0.4rem; }
   .discussion__desc > :last-child { margin-bottom: 0; }
   .discussion__desc .checklist { list-style: none; padding: 0; }
@@ -73,8 +100,6 @@
   .discussion__email input { width: 1rem; height: 1rem; accent-color: var(--teal); }
   .discussion__email span { color: var(--muted); }
   .discussion__hint { margin: 0.5rem 0 0; }
-  .discussion__page-link { margin-left: auto; font-size: 0.8rem; color: var(--teal-dk); text-decoration: none; white-space: nowrap; }
-  .discussion__page-link:hover { text-decoration: underline; }
   .discussion__files { margin: 0 0 1rem; padding: 0.5rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius); }
   .discussion__files-title { margin: 0 0 0.3rem; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
   .discussion__files ul { list-style: none; margin: 0; padding: 0; max-height: 20vh; overflow-y: auto; }
@@ -82,6 +107,7 @@
   .discussion__file-link { overflow-wrap: anywhere; color: var(--teal-dk); text-decoration: none; }
   .discussion__file-link:hover { text-decoration: underline; }
   .discussion__file-meta { font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+  @media (max-width: 640px) { .discussion__file-meta { display: none; } }   /* phones: just the file names */
   .discussion__attached { margin: 0.3rem 0 0; font-size: 0.8rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 0.2rem 0.7rem; align-items: baseline; }
   .discussion__attach { display: inline-flex; gap: 0.35rem; align-items: center; font-size: 0.85rem; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--teal-dk); cursor: pointer; margin: 0 0 0.5rem; }
   .discussion__attach input { position: absolute; width: 1px; height: 1px; opacity: 0; }

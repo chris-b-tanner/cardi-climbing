@@ -101,6 +101,7 @@
   .budget-task:hover { color: var(--teal-dk); text-decoration: underline; }
   .budget-status { font-size: 0.7rem; color: var(--muted); white-space: nowrap; }
   .budget-status.is-done { color: var(--teal-dk); }
+  .budget-status.is-stuck { color: #b91c1c; font-weight: 600; }
   .budget-empty { color: var(--muted); }
   .budget-filter { font-size: 0.8rem; font-weight: 400; }
   .budget-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0 1.5rem; }
@@ -234,7 +235,7 @@
                 <tr>
                   <td>
                     <a href="{{ path('app_admin_plan_task_edit', {id: t.id}) }}" class="budget-task" data-task-modal="Edit task">{{ t.title }}</a>
-                    <div class="budget-status{{ t.done ? ' is-done' : '' }}">{{ constant('App\\Entity\\Task::STATUSES')[t.status] }}</div>
+                    <div class="budget-status{{ t.done ? ' is-done' : '' }}{{ t.markedBlocked ? ' is-stuck' : '' }}">{{ constant('App\\Entity\\Task::STATUSES')[t.status] }}</div>
                   </td>
                   <td>{{ c.description ?: '—' }}</td>
                   <td>{% if c.type %}<a class="budget-key" href="{{ path('app_admin_plan_budget', {id: board.id, code: codeParam, type: c.type}) }}#lines" title="Show only {{ c.type }} lines">{{ c.type }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>

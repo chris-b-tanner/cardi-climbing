@@ -1,0 +1,72 @@
+{#
+  Tick or untick a task's checklist step wherever its description shows with toggles (the board's
+  card, the discussion): a container with data-checklist-url and data-checklist-token around the
+  `checklist(true)` list. Saves in the background, no reload. The box changes straight away; the
+  same step everywhere else on the page (the card behind the discussion, say) and the card's
+  "done/total" follow the saved answer. If the save fails the box goes back (and a changed
+  description asks for a reload). Include once per page (the task modal does).
+#}
+<style>
+  [data-checklist-url] [data-index] { cursor: pointer; border-radius: 4px; }
+  [data-checklist-url] [data-index]:hover { background: rgba(0, 0, 0, 0.04); }
+  [data-checklist-url] [data-index].is-saving { opacity: 0.55; pointer-events: none; }
+  .checklist__toggle { background: none; border: 0; padding: 0; margin: 0; font: inherit; line-height: 1; cursor: pointer; color: inherit; }
+  .checklist__toggle:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; border-radius: 2px; }
+</style>
+<script>
+  (function () {
+    function show(item, done) {
+      const toggle = item.querySelector('.checklist__toggle');
+      item.classList.toggle('is-done', done);
+      if (!toggle) return;
+      toggle.setAttribute('aria-checked', done ? 'true' : 'false');
+      toggle.querySelector('.bi').className = 'bi ' + (done ? 'bi-check-square-fill' : 'bi-square');
+    }
+
+    document.addEventListener('click', function (e) {
+      const item = e.target.closest('[data-checklist-url] [data-index]');
+      if (!item || e.target.closest('a')) return;   // links in a step still open
+      e.preventDefault();
+      const desc = item.closest('[data-checklist-url]');
+      if (item.classList.contains('is-saving')) return;
+      const url = desc.dataset.checklistUrl;
+      // This step in every copy of the description on the page.
+      const copies = function () {
+        return Array.from(document.querySelectorAll('[data-checklist-url]'))
+          .filter(function (d) { return d.dataset.checklistUrl === url; })
+          .map(function (d) { return d.querySelector('[data-index="' + item.dataset.index + '"]'); })
+          .filter(Boolean);
+      };
+
+      const wasDone = item.classList.contains('is-done');
+      show(item, !wasDone);
+      item.classList.add('is-saving');
+
+      const body = new FormData();
+      body.append('_csrf_token', desc.dataset.checklistToken);
+      body.append('index', item.dataset.index);
+      body.append('text', item.dataset.text);
+      body.append('done', wasDone ? '0' : '1');
+      fetch(url, {method: 'POST', body: body, headers: {'X-Requested-With': 'XMLHttpRequest'}})
+        .then(function (r) { return r.json().then(function (data) { return {ok: r.ok, data: data}; }); })
+        .then(function (res) {
+          if (!res.ok) throw res.data;
+          copies().forEach(function (copy) { show(copy, res.data.checked); });
+          document.querySelectorAll('[data-checklist-url]').forEach(function (d) {
+            const card = d.dataset.checklistUrl === url && d.closest('.plan-card');
+            const steps = card && card.querySelector('.plan-card__steps');
+            if (steps) {
+              steps.textContent = res.data.done + '/' + res.data.total;
+              steps.title = res.data.done + ' of ' + res.data.total + ' checklist steps done';
+            }
+          });
+        })
+        .catch(function (err) {
+          show(item, wasDone);
+          if (err && err.error && confirm(err.error + (err.error.includes('Reload') ? '' : ' Reload the page?'))) location.reload();
+          else if (!err || !err.error) alert('Couldn\'t save that step. Check your connection and try again.');
+        })
+        .finally(function () { item.classList.remove('is-saving'); });
+    });
+  })();
+</script>

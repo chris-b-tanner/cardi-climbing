@@ -21,11 +21,14 @@ class Task
 {
     public const STATUS_TODO        = 'todo';
     public const STATUS_IN_PROGRESS = 'in_progress';
+    /** Stuck on something outside the plan (set by hand), as opposed to isBlocked(): waiting on another task. */
+    public const STATUS_BLOCKED     = 'blocked';
     public const STATUS_DONE        = 'done';
 
     public const STATUSES = [
         self::STATUS_TODO        => 'To do',
         self::STATUS_IN_PROGRESS => 'In progress',
+        self::STATUS_BLOCKED     => 'Blocked',
         self::STATUS_DONE        => 'Done',
     ];
 
@@ -244,6 +247,8 @@ class Task
     }
 
     public function isDone(): bool { return $this->status === self::STATUS_DONE; }
+    /** Marked Blocked (the status), whatever its dependencies. */
+    public function isMarkedBlocked(): bool { return $this->status === self::STATUS_BLOCKED; }
 
     public function getCompletedAt(): ?\DateTimeImmutable { return $this->completedAt; }
     public function getCompletedBy(): ?User { return $this->completedBy; }

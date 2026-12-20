@@ -100,6 +100,8 @@
   .gantt__bar.is-estimated { background: repeating-linear-gradient(135deg, var(--bar, #64748b) 0 5px, color-mix(in srgb, var(--bar, #64748b) 45%, #fff) 5px 10px); }
   .gantt__bar.is-done { opacity: 0.35; }
   .gantt__bar.is-overdue { box-shadow: 0 0 0 2px var(--red); }
+  .gantt__bar.is-stuck { background: repeating-linear-gradient(45deg, var(--bar, #64748b) 0 6px, #dc2626 6px 9px); }
+  .gantt__lock--stuck { color: #dc2626; }
   .gantt__lock { position: absolute; left: calc(100% + 4px); top: 50%; transform: translateY(-50%); font-size: 0.65rem; color: #94a3b8; }
   .gantt__nodate { position: absolute; left: 0.5rem; top: 50%; transform: translateY(-50%); font-size: 0.7rem; color: var(--muted); font-style: italic; }
 
@@ -195,11 +197,11 @@
                    data-dates-url="{{ path('app_admin_plan_task_dates', {id: task.id}) }}"
                    data-start="{{ task.startDate ? task.startDate|date('Y-m-d') : '' }}" data-due="{{ task.dueDate ? task.dueDate|date('Y-m-d') : '' }}"
                    data-offset="{{ row.offset }}" data-length="{{ row.length }}"
-                   class="gantt__bar{{ row.estimated ? ' is-estimated' : '' }}{{ task.done ? ' is-done' : '' }}{{ overdue ? ' is-overdue' : '' }}{{ task.blocked ? ' is-blocked' : '' }}"
+                   class="gantt__bar{{ row.estimated ? ' is-estimated' : '' }}{{ task.done ? ' is-done' : '' }}{{ overdue ? ' is-overdue' : '' }}{{ task.blocked ? ' is-blocked' : '' }}{{ task.markedBlocked ? ' is-stuck' : '' }}"
                    style="left: calc(var(--day) * {{ row.offset }}); width: calc(var(--day) * {{ row.length }}); --bar: {{ g.stream and g.stream.color ? g.stream.color : '#64748b' }};"
                    data-id="{{ task.id }}" data-deps="{{ task.dependsOn|map(d => d.id)|join(',') }}" data-done="{{ task.done ? 1 : 0 }}"
-                   title="{{ task.title }} · {{ row.start|date('j M') }}{{ row.estimated ? ' (estimated)' : '' }} – {{ row.end|date('j M Y') }}{{ task.blocked ? ' · waiting on another task' : '' }}{{ task.done ? ' · done' : '' }}"
-                   aria-label="{{ task.title }}, {{ row.start|date('j M') }} to {{ row.end|date('j M Y') }}"><span class="gantt__handle gantt__handle--start" data-handle="start" title="Drag to change the start"></span><span class="gantt__handle gantt__handle--end" data-handle="end" title="Drag to change the deadline"></span>{% if task.blocked %}<i class="bi bi-lock-fill gantt__lock" aria-hidden="true"></i>{% endif %}</a>
+                   title="{{ task.title }} · {{ row.start|date('j M') }}{{ row.estimated ? ' (estimated)' : '' }} – {{ row.end|date('j M Y') }}{{ task.markedBlocked ? ' · blocked' : '' }}{{ task.blocked ? ' · waiting on another task' : '' }}{{ task.done ? ' · done' : '' }}"
+                   aria-label="{{ task.title }}, {{ row.start|date('j M') }} to {{ row.end|date('j M Y') }}"><span class="gantt__handle gantt__handle--start" data-handle="start" title="Drag to change the start"></span><span class="gantt__handle gantt__handle--end" data-handle="end" title="Drag to change the deadline"></span>{% if task.markedBlocked %}<i class="bi bi-slash-circle-fill gantt__lock gantt__lock--stuck" aria-hidden="true"></i>{% elseif task.blocked %}<i class="bi bi-lock-fill gantt__lock" aria-hidden="true"></i>{% endif %}</a>
               {% else %}
                 <span class="gantt__nodate">No dates</span>
               {% endif %}

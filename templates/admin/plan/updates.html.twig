@@ -3,7 +3,7 @@
 
 {#
   The plan's Updates (AdminPlanController::updates): the latest discussion notes on every task,
-  newest first, by day, to catch up quickly. Each links to its task's page; Reply opens the
+  newest first, by day, to catch up quickly. Each links to its task on the board, discussion open; Reply opens the
   task's discussion in the modal. Notes added since you last looked (kept in this browser only)
   are marked New.
 #}
@@ -51,7 +51,7 @@
       <ol class="updates-list">
         {% for n in notes %}
           {% set task = tasks[n.noteableId] ?? null %}
-          {% if task %}{{ updates.card(n, task, filesByNote[n.id] ?? [], noteCounts[task.id] ?? 0, true) }}{% endif %}
+          {% if task %}{{ updates.card(n, task, filesByNote[n.id] ?? [], noteCounts[task.id] ?? 0) }}{% endif %}
         {% endfor %}
       </ol>
     </section>
